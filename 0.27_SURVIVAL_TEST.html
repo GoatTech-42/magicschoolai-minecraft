@@ -1,0 +1,648 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>CubeCraft 0.27_SURVIVAL_TEST (private parody)</title><style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:monospace}canvas{display:block;width:100vw;height:100vh}
+#hud{position:fixed;left:8px;top:8px;color:#fff;text-shadow:1px 1px #000;font-size:14px}
+#cross{position:fixed;left:50%;top:50%;width:20px;height:20px;margin:-10px;pointer-events:none}
+#cross:before,#cross:after{content:"";position:absolute;background:#fff;mix-blend-mode:difference}
+#cross:before{left:8px;top:0;width:4px;height:20px}#cross:after{top:8px;left:0;height:4px;width:20px}
+#msg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:20px;background:#0008;text-align:center;cursor:pointer}
+#sel{display:inline-block;width:12px;height:12px;border:1px solid #fff;vertical-align:middle}
+#prev{position:fixed;right:8px;top:8px;width:64px;height:64px;pointer-events:none}
+#score{position:fixed;right:8px;top:78px;color:#fff;text-shadow:1px 1px #000;font-size:16px;text-align:right;pointer-events:none}
+#hotbar{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);display:flex;gap:3px;pointer-events:none}
+#hotbar canvas{width:40px;height:40px;background:#0006;border:2px solid #888;image-rendering:pixelated}
+#hotbar canvas.on{border-color:#fff;background:#fff3}
+#hearts{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);font-size:18px;white-space:nowrap;pointer-events:none;text-shadow:1px 1px #000}
+#hearts .h{color:#444}#hearts .f{color:#d22}
+#hearts .p{background:linear-gradient(90deg,#d22 50%,#444 50%);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none}
+#air{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);font-size:16px;color:#8cf;white-space:nowrap;pointer-events:none;text-shadow:1px 1px #000}
+#hurt{position:fixed;inset:0;background:#f00;opacity:0;pointer-events:none}
+#dead{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:#000a;color:#fff;font-size:24px;z-index:9;text-align:center}
+#dead button{font:inherit;font-size:18px;margin:4px;padding:6px 14px;cursor:pointer}
+#invscr{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:#777d;color:#fff;z-index:5}
+#invgrid{display:grid;grid-template-columns:repeat(10,44px);gap:4px;margin:10px}
+#invgrid canvas{width:40px;height:40px;background:#555;border:2px solid #333;image-rendering:pixelated;cursor:pointer}
+#invgrid canvas:hover{border-color:#fff}</style></head><body>
+<canvas id="c"></canvas><canvas id="prev" width="64" height="64"></canvas><div id="score"></div><div id="hotbar"></div>
+<div id="hurt"></div><div id="air"></div><div id="hearts"></div>
+<div id="dead"><div>You died!</div><br><div id="dscore"></div><br><div><button id="dload">Load Level</button><button id="drest">Restart level</button></div></div>
+<div id="invscr"><div>Inventory (click an item to put it in the selected hotbar slot · B closes)</div><div id="invgrid"></div><div id="invname"></div></div>
+<div id="hud">0.27_SURVIVAL_TEST<br><span id="fps" style="display:none"></span><span id="toast"></span><br>Block: <span id="sel"></span> <span id="selname"></span><br>Classic click mode: <span id="mode">off</span> (C) · 854x480: <span id="lowres">off</span> (O)</div>
+<div id="cross"></div>
+<div id="msg"><div>Click to play (fullscreen)<br><br>WASD move · Space jump / swim up · Mouse look · Esc pause menu (options, controls)<br>Left-click attack / break · Right-click place<br>Tab shoot an arrow · E eat the selected mushroom<br>1-9 hotbar slot · Wheel scrolls the hotbar · B inventory (you can still walk)<br>Enter save + set spawn point · R go to spawn point · F render distance · M mute<br>C classic click mode · O 854x480 · F5 rain<br><br><small id="err"></small></div></div>
+<script>window.CC={};CC.err=document.getElementById('err');window.onerror=(m,s,l)=>{CC.err.textContent='Error: '+m+' (line '+l+')'};</script>
+<!-- module 1 -->
+<script>(function(){const C=CC;
+C.seed=+(localStorage.getItem('cubecraft_seed')||0);C.SZ={S:128,N:256,H:512};C.size=localStorage.getItem('cubecraft_size')||'N';if(!C.SZ[C.size])C.size='N';
+C.W=C.D=C.SZ[C.size];C.H=64;C.CS=16;C.SEA=32;C.REACH=6;const W=C.W,H=C.H,D=C.D;   // reach 7 -> 6 (0.24_SURVIVAL_TEST); the original numbers were never verified
+// ids: 1 stone 2 grass 3 dirt 4 cobble 5 planks 6 sapling 7 water 8 lava 9 bedrock 10 sand 11 gravel 12 gold ore 13 iron ore 14 coal ore 15 log 16 leaves
+// 17 glass 18 sponge 19 gold block 20 dandelion 21 rose 22 red mushroom 23 brown mushroom 24-39 cloth
+C.CLOTH=['White','Light Gray','Dark Gray','Red','Orange','Yellow','Chartreuse','Green','Spring Green','Cyan','Capri','Ultramarine','Violet','Purple','Magenta','Rose'];
+C.NM={1:'Stone',2:'Grass',3:'Dirt',4:'Cobblestone',5:'Planks',6:'Sapling',7:'Water',8:'Lava',9:'Bedrock',10:'Sand',11:'Gravel',12:'Gold Ore',13:'Iron Ore',14:'Coal Ore',15:'Log',16:'Leaves',17:'Glass',18:'Sponge',19:'Gold Block',20:'Dandelion',21:'Rose',22:'Red Mushroom',23:'Brown Mushroom'};
+C.CLOTH.forEach((n,i)=>C.NM[24+i]=n+' Cloth');
+C.INV=[1,4,3,5,2,15,16,17,6,18,10,11,12,13,14,19,20,21,22,23,7,8];for(let i=0;i<16;i++)C.INV.push(24+i);
+const ls=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}};
+// settings (0.0.23a): options menu, remappable controls, sound and music toggles, Show FPS, render distance (F)
+C.DISTS=[['Far',220],['Normal',140],['Short',80],['Tiny',40]];   // the wiki gives no distances; these are mine
+C.opts=Object.assign({sound:true,music:true,fps:false,dist:1},ls('cubecraft_opts',{}));
+C.saveOpts=()=>{try{localStorage.setItem('cubecraft_opts',JSON.stringify(C.opts))}catch(e){}};
+// G (spawn human) is gone: in 0.24_SURVIVAL_TEST G no longer spawns mobs
+C.KEYDEF={fwd:'KeyW',left:'KeyA',back:'KeyS',right:'KeyD',jump:'Space',inv:'KeyB',save:'Enter',load:'KeyR',dist:'KeyF'};
+C.KEYLBL={fwd:'Forward',left:'Left',back:'Back',right:'Right',jump:'Jump',inv:'Inventory',save:'Save location',load:'Load location',dist:'Toggle render distance'};
+C.KM=Object.assign({},C.KEYDEF,ls('cubecraft_keys',{}));delete C.KM.spawn;   // drop the old remap of the removed key
+C.saveKeys=()=>{try{localStorage.setItem('cubecraft_keys',JSON.stringify(C.KM))}catch(e){}};
+C.keyName=c=>c.replace(/^Key/,'').replace(/^Digit/,'').replace('Space','Space').replace('Enter','Enter');
+let hot=ls('cubecraft_hotbar',null);
+C.hot=Array.isArray(hot)&&hot.length===9?hot:[1,4,3,5,15,16,17,6,18];C.slot=0;
+C.saveHot=()=>{try{localStorage.setItem('cubecraft_hotbar',JSON.stringify(C.hot))}catch(e){}};
+C.world=new Uint8Array(W*H*D);C.hm=new Int16Array(W*D);C.lightY=new Int16Array(W*D);
+C.idx=(x,y,z)=>(y*D+z)*W+x;
+C.get=(x,y,z)=>(x<0||y<0||z<0||x>=W||y>=H||z>=D)?0:C.world[(y*D+z)*W+x];
+C.plant=b=>b===6||(b>=20&&b<=23);
+C.solid=b=>b>0&&!C.plant(b)&&b!==7&&b!==8;
+C.opaque=b=>C.solid(b)&&b!==16&&b!==17;
+C.lightBlock=b=>C.solid(b)&&b!==17;
+C.isFluid=b=>b===7||b===8;C.replaceable=b=>b===0||C.plant(b);C.falls=b=>b===10||b===11;
+C.hash=(x,y,z)=>{let h=(Math.imul(x,374761393)+Math.imul(y,668265263)+Math.imul(z,1274126177))|0;h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))&255)/255};
+C.vn=(x,z)=>{const a=Math.floor(x),b=Math.floor(z),fx=x-a,fz=z-b,sx=fx*fx*(3-2*fx),sz=fz*fz*(3-2*fz),h=C.hash,S=7+C.seed*31,p=h(a,S,b),q=h(a+1,S,b),r=h(a,S,b+1),s=h(a+1,S,b+1);return(p+(q-p)*sx)*(1-sz)+(r+(s-r)*sx)*sz};
+C.vn3=(x,y,z)=>{const a=Math.floor(x),b=Math.floor(y),c=Math.floor(z),fx=x-a,fy=y-b,fz=z-c,u=fx*fx*(3-2*fx),v=fy*fy*(3-2*fy),w=fz*fz*(3-2*fz),h=(i,j,k)=>C.hash(a+i,b+j,c+k+99+C.seed*57),L=(p,q,t)=>p+(q-p)*t;
+return L(L(L(h(0,0,0),h(1,0,0),u),L(h(0,1,0),h(1,1,0),u),v),L(L(h(0,0,1),h(1,0,1),u),L(h(0,1,1),h(1,1,1),u),v),w)};
+C.surf=(x,z)=>C.hm[Math.max(0,Math.min(W-1,Math.floor(x)))+Math.max(0,Math.min(D-1,Math.floor(z)))*W];
+C.relight=(x,z)=>{let y=H-1;while(y>=0&&!C.lightBlock(C.world[(y*D+z)*W+x]))y--;const i=x+z*W,ch=C.lightY[i]!==y;C.lightY[i]=y;return ch};
+C.lit=(x,y,z)=>x<0||z<0||x>=W||z>=D?true:y>C.lightY[x+z*W];
+// terrain generation is unchanged, so the same key keeps your saved worlds. The file now also holds health (h).
+C.KEY='cubecraft_0021a_'+C.size+'_'+C.seed;const L=ls(C.KEY,{});
+C.edits=new Map(L.e||[]);C.loadedMobs=L.m||null;C.loadedHp=L.h||null;C.spawnPt=L.s||null;C.saps=new Set();C.toast={t:'',s:0};C.noSave=false;C.mobs=[];
+C.save=()=>{if(C.dead)return;try{localStorage.setItem(C.KEY,JSON.stringify({e:[...C.edits],m:C.mobs.map(m=>[+m.x.toFixed(2),+m.y.toFixed(2),+m.z.toFixed(2),+m.yaw.toFixed(2)]),s:C.spawnPt,h:C.hp}));C.saveHot();C.saveOpts();C.toast.t='World saved'}catch(e){C.toast.t='Save failed'}C.toast.s=1.5};
+addEventListener('beforeunload',()=>{if(!C.noSave&&!C.dead)C.save()});
+C.setBlock=(x,y,z,v,persist)=>{if(x<0||y<0||z<0||x>=W||y>=H||z>=D)return;const i=C.idx(x,y,z);C.world[i]=v;
+if(persist!==false)C.edits.set(i,v);if(C.plant(v))C.saps.add(i);else C.saps.delete(i);
+if(C.relight(x,z)&&C.onLight)C.onLight(x,z);if(C.onChange)C.onChange(x,y,z)};
+})();</script>
+<!-- module 2 -->
+<script>(function(){const C=CC,W=C.W,H=C.H,D=C.D,SEA=C.SEA,w=C.world,I=C.idx;
+let s=(C.seed*7919+12345)|0;const rnd=()=>{s=(Math.imul(s,1664525)+1013904223)|0;return((s>>>8)&65535)/65536};
+// islands + ocean, sand beaches, gravel only on the sea floor (0.0.15a)
+for(let x=0;x<W;x++)for(let z=0;z<D;z++){
+const f=C.vn(x/90,z/90)*.55+C.vn(x/34,z/34)*.3+C.vn(x/11,z/11)*.15;let h;
+if(f>.52)h=Math.min(58,SEA+1+Math.floor((f-.52)*70+C.vn(x/6,z/6)*3));else h=Math.max(18,SEA-3-Math.floor((.52-f)*45));
+C.hm[x+z*W]=h;
+const top=h>SEA+2?2:(h>=SEA-4?10:(C.vn(x/10+200,z/10+200)>.6?11:3));
+for(let y=0;y<h;y++)w[I(x,y,z)]=y===0?9:y===h-1?top:y>=h-4?(top===10?10:3):1;
+for(let y=h;y<SEA;y++)w[I(x,y,z)]=7}
+// caves
+for(let x=0;x<W;x++)for(let z=0;z<D;z++){const h=C.hm[x+z*W];
+for(let y=3;y<h-5;y++){if(w[I(x,y,z)]!==1)continue;
+const a=C.vn3(x/14,y/10,z/14),b=C.vn3(x/14+40,y/10+40,z/14+40);if(Math.abs(a-.5)<.05&&Math.abs(b-.5)<.05)w[I(x,y,z)]=0}}
+// ore clusters
+function vein(id,n,maxY,len){for(let k=0;k<n;k++){let x=rnd()*W|0,z=rnd()*D|0,y=4+(rnd()*(maxY-4)|0);
+for(let i=0;i<len;i++){if(x>=0&&x<W&&z>=0&&z<D&&y>3&&y<H&&w[I(x,y,z)]===1)w[I(x,y,z)]=id;x+=(rnd()*3|0)-1;y+=(rnd()*3|0)-1;z+=(rnd()*3|0)-1}}}
+const A=W*D/256;vein(14,A*6,52,6);vein(13,A*3,40,5);vein(12,A*1.2,26,4);
+// lava lakes, only below sea level
+for(let k=0;k<A/4;k++){const cx=rnd()*W|0,cz=rnd()*D|0,cy=6+(rnd()*(SEA-14)|0),rx=3+(rnd()*3|0);
+for(let dx=-rx;dx<=rx;dx++)for(let dz=-rx;dz<=rx;dz++)for(let dy=-2;dy<=2;dy++){const x=cx+dx,y=cy+dy,z=cz+dz;
+if(x<1||z<1||x>=W-1||z>=D-1||y<4)continue;if(dx*dx+dz*dz+dy*dy*4>rx*rx)continue;const b=w[I(x,y,z)];if(b===1||b===0)w[I(x,y,z)]=dy<=0?8:0}}
+// trees (my redesign for 0.0.15a "new shape"): taller trunk, rounder four-layer canopy, "+" top
+for(let x=3;x<W-3;x++)for(let z=3;z<D-3;z++){const h=C.hm[x+z*W];
+if(h<=SEA+2||w[I(x,h-1,z)]!==2||C.hash(x,300+C.seed,z)<=.992)continue;
+const th=5+(C.hash(z,301,x)*3|0),top=h+th;if(top+2>=H)continue;
+for(let y=h;y<top;y++)w[I(x,y,z)]=15;
+const lv=(yy,r,cut)=>{for(let dx=-r;dx<=r;dx++)for(let dz=-r;dz<=r;dz++){const c=Math.abs(dx)===r&&Math.abs(dz)===r;
+if(cut===1&&c&&C.hash(x+dx,yy,z+dz)>.5)continue;if(cut===2&&dx&&dz)continue;if(w[I(x+dx,yy,z+dz)]===0)w[I(x+dx,yy,z+dz)]=16}};
+lv(top-3,2,1);lv(top-2,2,0);lv(top-1,2,1);lv(top,1,0);lv(top+1,1,2)}
+// flowers on grass patches, mushrooms on dark cave floors
+for(let x=0;x<W;x++)for(let z=0;z<D;z++){const h=C.hm[x+z*W];
+if(h>SEA+2&&w[I(x,h-1,z)]===2&&w[I(x,h,z)]===0&&C.vn(x/7+500,z/7+500)>.7&&C.hash(x,310+C.seed,z)>.93)w[I(x,h,z)]=C.hash(z,311,x)>.5?20:21;
+for(let y=4;y<h-4;y++)if(w[I(x,y,z)]===0&&C.solid(w[I(x,y-1,z)])&&C.hash(x*3+y,320+C.seed,z)>.985)w[I(x,y,z)]=C.hash(y,321,x+z)>.5?22:23}
+for(const[i,v]of C.edits)w[i]=v;
+for(let i=0;i<w.length;i++)if(C.plant(w[i]))C.saps.add(i);
+for(let x=0;x<W;x++)for(let z=0;z<D;z++)C.relight(x,z);
+C.findLand=(cx,cz,r)=>{for(let i=0;i<400;i++){const x=Math.max(1,Math.min(W-2,Math.floor(cx+(Math.random()-.5)*2*r))),z=Math.max(1,Math.min(D-2,Math.floor(cz+(Math.random()-.5)*2*r)));if(C.hm[x+z*W]>SEA)return[x+.5,z+.5]}return null};
+let sp=null;for(let r=8;r<=W/2&&!sp;r+=8)sp=C.findLand(W/2,D/2,r);
+C.spawn=C.spawnPt?[C.spawnPt[0],C.spawnPt[2]]:(sp||[W/2+.5,D/2+.5]);
+})();</script>
+<!-- module 3 -->
+<script>(function(){const C=CC,cv=document.getElementById('c'),opt={antialias:true},gl=cv.getContext('webgl',opt)||cv.getContext('experimental-webgl',opt);
+if(!gl){C.err.textContent='WebGL is not available in this browser.';throw new Error('WebGL unavailable')}
+C.cv=cv;C.gl=gl;C.SKY=[.6,.8,1];C.FOG=[1,1,1];C.UFOG=[.22,.16,.5];C.fogR=140;C.NEAR=.15;C.lowres=false;C.under=false;
+C.resize=()=>{if(C.lowres){cv.width=854;cv.height=480}else{cv.width=innerWidth;cv.height=innerHeight}gl.viewport(0,0,cv.width,cv.height)};
+addEventListener('resize',C.resize);C.resize();
+const VS='attribute vec3 aPos;attribute vec3 aCol;uniform mat4 uMVP;uniform vec3 uOff;varying vec3 vC;varying float vD;void main(){vec4 p=uMVP*vec4(aPos+uOff,1.0);gl_Position=p;vC=aCol;vD=p.w;}';
+const FF='precision mediump float;varying vec3 vC;varying float vD;uniform vec3 uSky;uniform vec2 uF;void main(){float f=clamp((vD-uF.x)/(uF.y-uF.x),0.0,1.0);gl_FragColor=vec4(mix(vC,uSky,f),1.0);}';
+const FT='precision mediump float;varying vec3 vC;varying float vD;uniform vec3 uSky;uniform vec2 uF;uniform sampler2D uTex;void main(){vec4 t=texture2D(uTex,vC.xy);if(t.a<0.05)discard;float f=clamp((vD-uF.x)/(uF.y-uF.x),0.0,1.0);gl_FragColor=vec4(mix(t.rgb*vC.z,uSky,f),t.a);}';
+function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o}
+function mp(fs){const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,VS));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,fs));gl.bindAttribLocation(p,0,'aPos');gl.bindAttribLocation(p,1,'aCol');gl.linkProgram(p);
+if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));gl.useProgram(p);
+return{p,mvp:gl.getUniformLocation(p,'uMVP'),off:gl.getUniformLocation(p,'uOff'),tex:gl.getUniformLocation(p,'uTex'),sky:gl.getUniformLocation(p,'uSky'),fog:gl.getUniformLocation(p,'uF')}}
+C.pF=mp(FF);C.pT=mp(FT);
+const both=f=>{for(const q of[C.pF,C.pT]){gl.useProgram(q.p);f(q)}};
+// distance fog = render distance (white); underwater the fog is indigo and much closer (0.0.16a_02; the 32-block range is my guess)
+C.setFog=r=>{C.fogR=r;if(!C.under)both(q=>gl.uniform2f(q.fog,r*.45,r))};
+C.setUnder=on=>{if(on===C.under)return;C.under=on;both(q=>{gl.uniform3fv(q.sky,on?C.UFOG:C.FOG);gl.uniform2f(q.fog,on?0:C.fogR*.45,on?32:C.fogR)});gl.clearColor(...(on?C.UFOG:C.SKY),1);gl.useProgram(C.pT.p)};
+both(q=>{gl.uniform3fv(q.sky,C.FOG);gl.uniform2f(q.fog,C.fogR*.45,C.fogR)});gl.useProgram(C.pT.p);gl.uniform1i(C.pT.tex,0);
+gl.enableVertexAttribArray(0);gl.enableVertexAttribArray(1);gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);
+gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.clearColor(...C.SKY,1);
+C.mul=(a,b)=>{const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+r]*b[c*4+k];o[c*4+r]=s}return o};
+C.persp=(f,a,n,r)=>{const t=1/Math.tan(f/2);return new Float32Array([t/a,0,0,0,0,t,0,0,0,0,(r+n)/(n-r),-1,0,0,2*r*n/(n-r),0])};
+C.rotY=a=>{const c=Math.cos(a),s=Math.sin(a);return new Float32Array([c,0,-s,0,0,1,0,0,s,0,c,0,0,0,0,1])};
+C.rotX=a=>{const c=Math.cos(a),s=Math.sin(a);return new Float32Array([1,0,0,0,0,c,s,0,0,-s,c,0,0,0,0,1])};
+C.trans=(x,y,z)=>new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,x,y,z,1]);
+})();</script>
+<script>(function(){const C=CC,gl=C.gl,hash=C.hash,T=16,AT=128,acv=document.createElement('canvas');acv.width=acv.height=AT;const ax=acv.getContext('2d');C.acv=acv;C.T=T;
+// tiles: 0 stone 1 grass-top 2 grass-side 3 dirt 4 cobble 5 planks 6 sapling 7 water 8 lava 9 bedrock 10 overlay 11 sand 12 gravel 13-15 ores 16 log-side 17 log-top 18 leaves 19 cloud
+// 20 glass 21 sponge 22 gold block 23 dandelion 24 rose 25 red mushroom 26 brown mushroom 27-42 cloth
+const wn=(x,y,c,s)=>{const n=T/c,gx=x/c,gy=y/c,a=Math.floor(gx),b=Math.floor(gy),fx=gx-a,fy=gy-b,h=(p,q)=>hash(((p%n)+n)%n,s,((q%n)+n)%n),sx=fx*fx*(3-2*fx),sy=fy*fy*(3-2*fy);return(h(a,b)*(1-sx)+h(a+1,b)*sx)*(1-sy)+(h(a,b+1)*(1-sx)+h(a+1,b+1)*sx)*sy};
+const mc=(c,m)=>c.map(v=>Math.max(0,Math.min(255,v*m))|0),TR=[52,146,42,0];
+function tl(i,fn){const im=ax.createImageData(T,T);for(let y=0;y<T;y++)for(let x=0;x<T;x++){const c=fn(x,y),o=(y*T+x)*4;im.data[o]=c[0];im.data[o+1]=c[1];im.data[o+2]=c[2];im.data[o+3]=c.length>3?c[3]:255}ax.putImageData(im,(i%8)*T,Math.floor(i/8)*T)}
+const stoneF=(x,y)=>{let m=.74+wn(x,y,4,1)*.32+hash(x,2,y)*.16;if(hash(x,3,y)>.94)m*=.78;if(hash(x,4,y)>.97)m*=1.15;return mc([128,128,134],m)};
+const dirtF=(x,y)=>{if(hash(x,7,y)>.92)return mc([105,95,85],.8+hash(x,8,y)*.4);if(hash(x,9,y)>.965)return mc([150,112,76],.9+hash(y,9,x)*.2);return mc([118,84,54],.74+wn(x,y,4,5)*.3+hash(x,6,y)*.22)};
+const grassF=(x,y)=>{if(hash(x,12,y)>.88)return mc([66,138,46],.9+hash(x,13,y)*.3);if(hash(x,14,y)>.95)return mc([130,200,84],1);return mc([98,178,66],.74+wn(x,y,4,10)*.34+hash(x,11,y)*.2)};
+const fr=[];for(let x=0;x<T;x++)fr.push(3+Math.floor(hash(x,15,0)*3));
+const ore=(sd,c)=>(x,y)=>{for(let k=0;k<4;k++){const cx=2+hash(k,sd,1)*12,cy=2+hash(k,sd,2)*12;if(Math.hypot(x-cx,y-cy)<1.7+hash(k,sd,3)*.6)return mc(c,.85+hash(x,sd+5,y)*.3)}return stoneF(x,y)};
+tl(0,stoneF);tl(1,grassF);tl(2,(x,y)=>y<fr[x]?(y===fr[x]-1?mc(grassF(x,y),.78):grassF(x,y)):dirtF(x,y));tl(3,dirtF);
+tl(4,(x,y)=>{let d1=1e9,d2=1e9,id=0;for(let cy=-1;cy<=3;cy++)for(let cx=-1;cx<=3;cx++){const wx=((cx%3)+3)%3,wy=((cy%3)+3)%3,px=(cx+.2+hash(wx,16,wy)*.6)*5.33,py=(cy+.2+hash(wx,17,wy)*.6)*5.33,d=Math.hypot(x+.5-px,y+.5-py);if(d<d1){d2=d1;d1=d;id=wy*3+wx}else if(d<d2)d2=d}
+const e=d2-d1;if(e<.7)return mc([48,48,54],.9+hash(x,18,y)*.2);let m=.7+hash(id,19,0)*.45+(hash(x,20,y)-.5)*.14;if(e<1.4)m*=.88;return mc([150,148,152],m)});
+tl(5,(x,y)=>{const b=x>>2,r=x&3,jy=2+Math.floor(hash(b,21,0)*12),sg=y<jy?0:1;if(r===3)return mc([84,58,30],.85+hash(x,22,y)*.2);if(y===jy)return mc([92,64,34],1);
+const bm=.8+hash(b*2+sg,23,0)*.4,g=.94+.06*Math.sin((y+hash(b,24,sg)*9)*.8+r*.9)+(hash(x,25,y)-.5)*.07;return mc([196,154,92],bm*g)});
+tl(6,(x,y)=>{const el=(cx,cy,rx,ry)=>((x-cx)*(x-cx))/(rx*rx)+((y-cy)*(y-cy))/(ry*ry)<=1;if((x===7||x===8)&&y>=8)return mc([92,62,32],.85+hash(x,26,y)*.3);if(y===10&&(x===6||x===9))return mc([92,62,32],1);
+if((el(7.5,4,5,3.8)||el(4,8,3,2.2)||el(11.5,8,3,2.2)||el(7.5,7,3,2))&&hash(x,27,y)>.12)return mc([52,146,42],(y<5?1.15:.9)*(.8+hash(x,28,y)*.4));return TR});
+// animated water and lava (0.0.19a)
+const wf=ph=>(x,y)=>[...mc([40,90,200],.88+wn(x,(y+ph)%16,4,29)*.24),150];
+const lf=ph=>(x,y)=>hash((x+ph)%16,30,y)>.9?[255,210,60]:mc([220,90,10],.7+wn((x+ph)%16,y,4,31)*.6);
+tl(7,wf(0));tl(8,lf(0));
+tl(9,(x,y)=>mc([64,64,66],.5+wn(x,y,4,32)*.4+hash(x,33,y)*.4));
+tl(10,()=>[255,255,255,70]);
+tl(11,(x,y)=>mc([222,208,150],.88+hash(x,47,y)*.14+wn(x,y,4,48)*.1));
+tl(12,(x,y)=>mc([130,125,120],.6+hash(x>>1,49,y>>1)*.6+hash(x,50,y)*.15));
+tl(13,ore(60,[236,200,60]));tl(14,ore(70,[216,170,140]));tl(15,ore(80,[34,34,38]));
+tl(16,(x,y)=>mc([100,72,42],.8+Math.sin(x*1.9)*.12+hash(x,43,y)*.15));
+tl(17,(x,y)=>{const d=Math.hypot(x-7.5,y-7.5);return d>7?mc([86,60,34],.8+hash(x,40,y)*.3):mc([166,128,76],.8+.2*Math.sin(d*2.2)+hash(x,41,y)*.1)});
+tl(18,(x,y)=>hash(x,44,y)>.8?[48,128,40,0]:mc([48,128,40],.65+wn(x,y,4,45)*.5+hash(x,46,y)*.2));
+tl(19,(x,y)=>[...mc([255,255,255],.94+hash(x,51,y)*.06),215]);
+tl(20,(x,y)=>{if(x===0||y===0||x===15||y===15)return[205,235,245,255];if((x+y)%8===3&&x>2&&y>2&&x<8)return[255,255,255,190];return[200,230,240,60]});
+tl(21,(x,y)=>wn(x,y,3,58)>.6?mc([160,150,45],.9+hash(x,61,y)*.2):mc([205,195,70],.9+hash(x,62,y)*.2));
+tl(22,(x,y)=>{const e=Math.min(x,y,15-x,15-y);let m=.92+hash(x,59,y)*.08;if(e===0)m=.78;else if(e===1)m=1.08;else if(x+y<6)m+=.12;return mc([240,200,60],m)});
+tl(23,(x,y)=>{const d=Math.hypot(x-7.5,y-4.5);if(d<2.8)return d<1.2?mc([200,160,20],1):mc([240,215,40],.9+hash(x,53,y)*.2);if((x===7||x===8)&&y>=7&&y<=14)return mc([60,130,40],.9+hash(x,54,y)*.2);if(y===11&&(x===5||x===6||x===9||x===10))return mc([70,150,45],1);return TR});
+tl(24,(x,y)=>{const d=Math.hypot(x-7.5,y-4.5);if(d<3.1)return d<1.3?mc([140,15,30],1):mc([205,30,45],.85+hash(x,63,y)*.3);if((x===7||x===8)&&y>=7&&y<=14)return mc([55,125,40],.9+hash(x,64,y)*.2);if(y===10&&(x===5||x===6||x===9||x===10))return mc([70,150,45],1);return TR});
+tl(25,(x,y)=>{if(y>=3&&y<=7){const hw=y===3?3:y===4?4:5.5;if(Math.abs(x-7.5)<hw)return(hash(x,55,y)>.8&&y>3)?[235,235,235,255]:mc([200,40,40],.85+hash(x,56,y)*.3)}if(y>=8&&y<=13&&x>=6&&x<=9)return mc([225,215,190],.9+hash(x,57,y)*.15);return TR});
+tl(26,(x,y)=>{if(y>=6&&y<=9){const hw=y===6?2.5:y===7?3.5:4.5;if(Math.abs(x-7.5)<hw)return mc([140,100,70],.85+hash(x,65,y)*.3)}if(y>=10&&y<=13&&x>=7&&x<=8)return mc([215,200,170],.9+hash(x,66,y)*.15);return TR});
+const CL=[[235,235,235],[170,170,170],[85,85,85],[200,40,40],[225,125,40],[225,215,50],[140,215,45],[50,160,50],[45,215,125],[45,200,200],[45,140,215],[55,55,215],[120,55,215],[160,45,170],[215,45,190],[215,45,115]];
+CL.forEach((c,i)=>tl(27+i,(x,y)=>mc(c,.9+hash(x,70+i,y)*.12+(((x+y)&1)?.04:0))));
+const tex=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,acv);
+for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+gl.generateMipmap(gl.TEXTURE_2D);C.tex=tex;const apx=ax.getImageData(0,0,AT,AT).data;
+const up=i=>gl.texSubImage2D(gl.TEXTURE_2D,0,(i%8)*T,Math.floor(i/8)*T,gl.RGBA,gl.UNSIGNED_BYTE,ax.getImageData((i%8)*T,Math.floor(i/8)*T,T,T));
+let af=-1;C.anim=t=>{const f=Math.floor(t*6);if(f===af)return;af=f;const ph=f%16;tl(7,wf(ph));tl(8,lf(ph));gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);up(7);up(8);gl.generateMipmap(gl.TEXTURE_2D)};
+C.texel=(t,px,py)=>{const o=((Math.floor(t/8)*T+py)*AT+(t%8)*T+px)*4;return[apx[o],apx[o+1],apx[o+2],apx[o+3]]};
+C.avg=t=>{let r=0,g=0,b=0,n=0;for(let y=0;y<T;y++)for(let x=0;x<T;x++){const c=C.texel(t,x,y);if(c[3]>127){r+=c[0];g+=c[1];b+=c[2];n++}}return[r/n,g/n,b/n]};
+const TM={3:3,4:4,5:5,6:6,7:7,8:8,9:9,10:11,11:12,12:13,13:14,14:15,16:18,17:20,18:21,19:22,20:23,21:24,22:25,23:26};
+C.tileOf=(b,dy)=>b===2?(dy>0?1:(dy<0?3:2)):b===15?(dy?17:16):b>=24?27+b-24:TM[b]||0;
+C.AMP={1:.1,2:.08,3:.1,4:.12,5:.06,7:0,8:.05,9:.1,10:.06,11:.12,12:.1,13:.1,14:.1,15:.08,16:.1,17:0,18:.12,19:.05};for(let b=24;b<40;b++)C.AMP[b]=.05;
+C.uvOf=(t,u,v)=>{const s=1/8,e=.25/AT;return[(t%8)*s+e+u*(s-2*e),Math.floor(t/8)*s+e+v*(s-2*e)]};
+C.faceUV=(dx,dy,c)=>dy?[c[0],c[2]]:(dx?[c[2],1-c[1]]:[c[0],1-c[1]]);
+C.FACES=[[1,0,0,.8,[[1,0,1],[1,0,0],[1,1,0],[1,1,1]]],[-1,0,0,.8,[[0,0,0],[0,0,1],[0,1,1],[0,1,0]]],[0,1,0,1,[[0,1,1],[1,1,1],[1,1,0],[0,1,0]]],[0,-1,0,.5,[[0,0,0],[1,0,0],[1,0,1],[0,0,1]]],[0,0,1,.65,[[0,0,1],[1,0,1],[1,1,1],[0,1,1]]],[0,0,-1,.65,[[1,0,0],[0,0,0],[0,1,0],[1,1,0]]]];
+C.TRI=[0,1,2,0,2,3];
+})();</script>
+<!-- module 13 -->
+<script>(function(){const C=CC,gl=C.gl,hash=C.hash,T=16,ax=C.acv.getContext('2d');
+const mc=(c,m)=>c.map(v=>Math.max(0,Math.min(255,v*m))|0);
+gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,C.tex);
+function tl(i,fn){const im=ax.createImageData(T,T);for(let y=0;y<T;y++)for(let x=0;x<T;x++){const c=fn(x,y),o=(y*T+x)*4;im.data[o]=c[0];im.data[o+1]=c[1];im.data[o+2]=c[2];im.data[o+3]=255}
+const X=(i%8)*T,Y=Math.floor(i/8)*T;ax.putImageData(im,X,Y);gl.texSubImage2D(gl.TEXTURE_2D,0,X,Y,gl.RGBA,gl.UNSIGNED_BYTE,im)}
+// tiles 43-49 (original procedural art): 43 slab side, 44 slab top, 45 iron block, 46 TNT side, 47 TNT top, 48 TNT bottom, 49 bookshelf side
+tl(43,(x,y)=>(y===7||y===8)?mc([70,70,76],.9+hash(x,80,y)*.2):mc([150,150,156],((x===0||x===15)?.85:1)*(.85+hash(x,81,y)*.2)));
+tl(44,(x,y)=>{const e=Math.min(x,y,15-x,15-y);return mc([165,165,170],e===0?.8:.92+hash(x,82,y)*.12)});
+tl(45,(x,y)=>{const e=Math.min(x,y,15-x,15-y);let m=.92+hash(x,85,y)*.08;if(e===0)m=.78;else if(e===1)m=1.08;else if(x+y<6)m+=.12;return mc([225,225,232],m)});
+const GL=[['111','010','010','010'],['101','111','101','101'],['111','010','010','010']];
+tl(46,(x,y)=>{if(y>=5&&y<=10){let ink=false;if(y>=6&&y<=9)for(let k=0;k<3;k++){const gx=x-(2+k*4);if(gx>=0&&gx<3&&GL[k][y-6][gx]==='1')ink=true}return ink?[60,30,30]:mc([228,226,214],.92+hash(x,83,y)*.1)}
+return mc([205,45,40],(x%4===0?.82:.95)+hash(x,84,y)*.1)});
+tl(47,(x,y)=>{const d=Math.hypot(x-7.5,y-7.5);return d<1.6?[40,30,20]:d<4.2?mc([120,95,65],.9+hash(x,86,y)*.15):mc([160,125,85],.9+hash(x,87,y)*.15)});
+tl(48,(x,y)=>mc([180,40,35],.8+hash(x,88,y)*.15));
+const BK=[[170,40,40],[40,90,170],[50,140,60],[200,170,60],[120,60,150]];
+tl(49,(x,y)=>{if(y<=2||y>=13||y===7||y===8)return mc([196,154,92],.85+hash(x,89,y)*.2);const k=(Math.floor(x/3)+(y>=9?2:0)+Math.floor(hash(x,90,y>>3)*2))%5;return x%3===2?mc([40,28,20],1):mc(BK[k],.8+hash(x,91,y)*.3)});
+gl.generateMipmap(gl.TEXTURE_2D);
+C.NM[40]='Stone Slab';C.NM[41]='Iron Block';C.NM[42]='TNT';C.NM[43]='Bookshelf';
+for(let b=40;b<=43;b++)C.AMP[b]=.08;
+const tf=C.tileOf;C.tileOf=(b,dy)=>b===40?(dy?44:43):b===41?45:b===42?(dy>0?47:dy<0?48:46):b===43?(dy?5:49):tf(b,dy);
+// the atlas pixel snapshot from M3b does not contain the new tiles, so read them live (particles, item colours)
+const tx=C.texel;C.texel=(t,px,py)=>{if(t<43)return tx(t,px,py);const d=ax.getImageData((t%8)*T+px,Math.floor(t/8)*T+py,1,1).data;return[d[0],d[1],d[2],d[3]]};
+})();</script>
+<!-- module 4 -->
+<script>(function(){const C=CC,gl=C.gl,W=C.W,H=C.H,D=C.D,CS=C.CS,SEA=C.SEA,get=C.get;
+C.chunks=new Map();C.cu=0;const dirty=new Set(),dirs=[[0,0,0],[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+const CR=[[[.05,0,.05],[.95,0,.95],[.95,1,.95],[.05,1,.05]],[[.95,0,.05],[.05,0,.95],[.05,1,.95],[.95,1,.05]]],QU=[0,1,1,0],QV=[1,1,0,0];
+const mk=a=>{if(!a.length)return null;const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(a),gl.STATIC_DRAW);return b};
+function build(cx,cy,cz){C.cu++;const d=[],wd=[];   // d = opaque pass, wd = translucent pass (water, glass)
+for(let y=cy*CS;y<(cy+1)*CS;y++)for(let z=cz*CS;z<(cz+1)*CS;z++)for(let x=cx*CS;x<(cx+1)*CS;x++){const b=get(x,y,z);if(!b)continue;
+if(C.plant(b)){const j=.85+C.hash(x,y,z)*.3,t=C.tileOf(b,0);for(const q of CR)for(const o of[[0,1,2,0,2,3],[0,2,1,0,3,2]])for(const k of o){const v=q[k],u=C.uvOf(t,QU[k],QV[k]);d.push(x+v[0],y+v[1],z+v[2],u[0],u[1],j)}continue}   // plants stay full brightness in shade
+for(const F of C.FACES){const dx=F[0],dy=F[1],dz=F[2],X=x+dx,Y=y+dy,Z=z+dz,n=get(X,Y,Z);
+if(b===7){if(!(n===0||C.plant(n)||n===16||n===17))continue}
+else if(b===8){if(C.opaque(n)||n===8)continue}
+else if(b===16){if(C.opaque(n)||n===16)continue}
+else if(b===17){if(C.opaque(n)||n===17)continue}
+else if(C.opaque(n))continue;
+const a=C.AMP[b],j=(1-a/2+C.hash(x+dx*7,y+dy*7,z+dz*7)*a)*F[3]*(C.lit(X,Y,Z)?1:.6),t=C.tileOf(b,dy),tg=(b===7||b===17)?wd:d;
+for(let k=0;k<6;k++){const v=F[4][C.TRI[k]],f=C.faceUV(dx,dy,v),u=C.uvOf(t,f[0],f[1]);tg.push(x+v[0],y+v[1],z+v[2],u[0],u[1],j)}}}
+const key=cx+','+cy+','+cz,old=C.chunks.get(key);if(old){if(old.buf)gl.deleteBuffer(old.buf);if(old.wbuf)gl.deleteBuffer(old.wbuf);C.chunks.delete(key)}
+const buf=mk(d),wbuf=mk(wd);if(buf||wbuf)C.chunks.set(key,{buf,n:d.length/6,wbuf,wn:wd.length/6,mx:cx*CS+8,mz:cz*CS+8})}
+C.markDirty=(x,y,z)=>{for(const[a,b,c]of dirs){const X=x+a,Y=y+b,Z=z+c;if(X<0||Y<0||Z<0||X>=W||Y>=H||Z>=D)continue;dirty.add((X>>4)+','+(Y>>4)+','+(Z>>4))}};
+C.markColumn=(x,z)=>{for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const X=x+a,Z=z+b;if(X<0||Z<0||X>=W||Z>=D)continue;for(let cy=0;cy<H/CS;cy++)dirty.add((X>>4)+','+cy+','+(Z>>4))}};
+C.onLight=C.markColumn;
+C.flushDirty=max=>{let n=0;for(const k of dirty){if(n++>=max)break;dirty.delete(k);build(...k.split(',').map(Number))}};
+C.onChange=(x,y,z)=>{C.markDirty(x,y,z);C.flushDirty(1e9);if(C.wake)C.wake(x,y,z);if(C.gravWake)C.gravWake(x,y,z);if(C.spongeWake)C.spongeWake(x,y,z)};
+for(let a=0;a<W/CS;a++)for(let c=0;c<D/CS;c++)for(let b=0;b<H/CS;b++)build(a,b,c);C.cu=0;
+// endless ocean outside the world boundary
+const u=C.uvOf(7,.5,.5),od=[];for(const[a,b,c,e]of[[-400,-400,W+400,0],[-400,D,W+400,D+400],[-400,0,0,D],[W,0,W+400,D]]){const p=[[a,b],[c,b],[c,e],[a,e]];for(const i of[0,1,2,0,2,3])od.push(p[i][0],SEA,p[i][1],u[0],u[1],1)}
+C.ocean={buf:mk(od),n:24};
+// clouds: a flat layer above the build limit
+{const uc=C.uvOf(19,.5,.5),cd=[],N=W/4,y=H+4;for(let i=-N/4;i<N*3/4;i++)for(let j=-N/4;j<N*3/4;j++){if(C.vn(i*.35+400,j*.35+400)<.55)continue;
+const x0=i*8,z0=j*8,p=[[x0,z0],[x0+8,z0],[x0+8,z0+8],[x0,z0+8]];for(const k of[0,1,2,0,2,3])cd.push(p[k][0],y,p[k][1],uc[0],uc[1],1)}C.clouds={buf:mk(cd),n:cd.length/6}}
+})();</script>
+<!-- module 5 -->
+<script>(function(){const C=CC,W=C.W,H=C.H,D=C.D,SEA=C.SEA,w=C.world,I=C.idx,act=new Set(),gs=new Set(),sp=new Set(),N=[[0,0,0],[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+for(const[i,v]of C.edits){if(v===7||v===8)act.add(i);if(v===18)sp.add(i)}
+C.wake=(x,y,z)=>{for(const[a,b,c]of N){const X=x+a,Y=y+b,Z=z+c;if(X<0||Y<0||Z<0||X>=W||Y>=H||Z>=D)continue;const i=I(X,Y,Z);if(C.isFluid(w[i]))act.add(i)}};
+// sponge (0.0.19a): soaks up water within 2 blocks when placed, and water cannot flow back into that range. Exact rules are not on the wiki pages I could read.
+const near=(x,y,z)=>{for(const i of sp){if(w[i]!==18){sp.delete(i);continue}const sx=i%W,sz=Math.floor(i/W)%D,sy=Math.floor(i/(W*D));if(Math.abs(sx-x)<=2&&Math.abs(sy-y)<=2&&Math.abs(sz-z)<=2)return true}return false};
+C.spongeWake=(x,y,z)=>{const i=I(x,y,z);if(w[i]!==18)return;sp.add(i);
+for(let dx=-2;dx<=2;dx++)for(let dy=-2;dy<=2;dy++)for(let dz=-2;dz<=2;dz++){const X=x+dx,Y=y+dy,Z=z+dz;if(X<0||Y<0||Z<0||X>=W||Y>=H||Z>=D)continue;const j=I(X,Y,Z);
+if(w[j]===7){w[j]=0;C.edits.set(j,0);C.markDirty(X,Y,Z);C.wake(X,Y,Z)}}};
+function fset(x,y,z,v){w[I(x,y,z)]=v;C.saps.delete(I(x,y,z));C.markDirty(x,y,z);C.wake(x,y,z);C.gravWake(x,y,z)}
+function flow(x,y,z,b){if(x<0||y<0||z<0||x>=W||y>=H||z>=D)return false;const t=w[I(x,y,z)];
+if(b===7&&sp.size&&near(x,y,z))return false;
+if(C.replaceable(t)){fset(x,y,z,b);return true}if(C.isFluid(t)&&t!==b){fset(x,y,z,1);return true}return false}   // water meets lava -> stone
+function step(type,max){let n=0;for(const i of[...act]){if(n>=max)break;const b=w[i];if(!C.isFluid(b)){act.delete(i);continue}if(b!==type)continue;n++;
+const x=i%W,z=Math.floor(i/W)%D,y=Math.floor(i/(W*D));let f=flow(x,y-1,z,b);
+if(!f)for(const[a,c]of[[1,0],[-1,0],[0,1],[0,-1]])if(flow(x+a,y,z+c,b))f=true;
+if(!f)act.delete(i)}}
+// sand and gravel fall one block per tick when unsupported
+C.gravWake=(x,y,z)=>{for(const dy of[0,1]){const yy=y+dy;if(yy<H&&C.falls(w[I(x,yy,z)]))gs.add(I(x,yy,z))}};
+function gstep(){for(const i of[...gs]){gs.delete(i);const b=w[i];if(!C.falls(b))continue;const x=i%W,z=Math.floor(i/W)%D,y=Math.floor(i/(W*D));if(y<1)continue;const j=I(x,y-1,z),t=w[j];
+if(C.replaceable(t)||C.isFluid(t)){w[i]=0;w[j]=b;C.saps.delete(j);C.edits.set(i,0);C.edits.set(j,b);C.markDirty(x,y,z);C.markDirty(x,y-1,z);
+if(C.relight(x,z)&&C.onLight)C.onLight(x,z);C.wake(x,y,z);C.wake(x,y-1,z);gs.add(j);if(y+1<H&&C.falls(w[I(x,y+1,z)]))gs.add(I(x,y+1,z))}}}
+// water flows in from the world border below sea level
+let bs=0;function border(){const s=bs++%4;for(let a=0;a<(s<2?D:W);a++)for(let y=0;y<SEA;y++){const x=s===0?0:s===1?W-1:a,z=s===2?0:s===3?D-1:a;if(w[I(x,y,z)]===0&&!(sp.size&&near(x,y,z)))fset(x,y,z,7)}}
+let wt=0,lt=0,gt=0,bt=0;
+C.fluidTick=dt=>{wt+=dt;lt+=dt;gt+=dt;bt+=dt;if(wt>=.06){wt=0;step(7,2000)}if(lt>=.5){lt=0;step(8,600)}if(gt>=.05){gt=0;gstep()}if(bt>=.25){bt=0;border()}};
+})();</script>
+<!-- module 6 -->
+<script>(function(){const C=CC,gl=C.gl,W=C.W,H=C.H,D=C.D,get=C.get,solid=C.solid,w=C.world,I=C.idx,HW=.3,PH=1.8;
+C.EYE=1.62;C.JUMP=8.2;
+function collides(e,px,py,pz){for(let x=Math.floor(px-HW);x<=Math.floor(px+HW);x++)for(let y=Math.floor(py);y<=Math.floor(py+PH);y++)for(let z=Math.floor(pz-HW);z<=Math.floor(pz+HW);z++){if(x<0||z<0||x>=W||z>=D)return true;if(solid(get(x,y,z)))return true}return false}
+function move(e,dx,dy,dz){if(dx){if(!collides(e,e.x+dx,e.y,e.z))e.x+=dx;else e.vx=0}if(dz){if(!collides(e,e.x,e.y,e.z+dz))e.z+=dz;else e.vz=0}
+if(dy){if(!collides(e,e.x,e.y+dy,e.z)){e.y+=dy;e.ground=false}else{e.ground=dy<0;e.vy=0}}}
+C.phys=(e,dt)=>{e.vy=Math.max(e.vy-(e.inW?10:26)*dt,e.inW?-4.5:-60);move(e,e.vx*dt,0,0);move(e,0,0,e.vz*dt);move(e,0,e.vy*dt,0)};
+C.collides=collides;
+C.overlaps=(e,x,y,z)=>e.x-HW<x+1&&e.x+HW>x&&e.y<y+1&&e.y+PH>y&&e.z-HW<z+1&&e.z+HW>z;
+// player: starts at the saved spawn point, never inside liquid
+const sp=C.spawnPt||[C.spawn[0],C.surf(C.spawn[0],C.spawn[1])+.01,C.spawn[1]];
+const P=C.P={x:sp[0],y:sp[1],z:sp[2],vx:0,vy:0,vz:0,yaw:0,pitch:0,ground:false,inW:false};
+const dry=()=>{while(C.isFluid(get(Math.floor(P.x),Math.floor(P.y+.1),Math.floor(P.z)))&&P.y<H-2)P.y++};dry();
+C.setSpawn=()=>{C.spawnPt=[+P.x.toFixed(2),+P.y.toFixed(2),+P.z.toFixed(2)]};
+C.gotoSpawn=()=>{const s=C.spawnPt||[C.spawn[0],C.surf(C.spawn[0],C.spawn[1])+.01,C.spawn[1]];P.x=s[0];P.y=s[1];P.z=s[2];P.vx=P.vy=P.vz=0;dry()};
+// mobs (zombie, skeleton, creeper, pig) live in M10; the old humans are gone
+// particles: 64 per break, billboards, colors sampled from the block texture
+const ps=[];
+C.spawnParticles=(bx,by,bz,b)=>{for(let i=0;i<4;i++)for(let j=0;j<4;j++)for(let k=0;k<4;k++){
+const px=bx+(i+.5)/4,py=by+(j+.5)/4,pz=bz+(k+.5)/4,t=b===2?(j>=3?1:2):C.tileOf(b,0);let c;
+for(let r=0;r<8;r++){c=C.texel(t,Math.floor(Math.random()*16),Math.floor(Math.random()*16));if(c[3]>127)break}
+const s=(.8+Math.random()*.3)/255,dx=px-bx-.5,dy=py-by-.5,dz=pz-bz-.5;
+ps.push({x:px,y:py,z:pz,vx:(dx+(Math.random()-.5)*.4)*5,vy:(dy+.3+Math.random()*.5)*5,vz:(dz+(Math.random()-.5)*.4)*5,life:.5+Math.random(),size:.06+Math.random()*.08,col:[c[0]*s,c[1]*s,c[2]*s]})}
+if(ps.length>3000)ps.splice(0,ps.length-3000)};
+C.updParts=dt=>{for(let i=ps.length-1;i>=0;i--){const p=ps[i];p.life-=dt;if(p.life<=0){ps.splice(i,1);continue}p.vy-=20*dt;
+let nx=p.x+p.vx*dt,ny=p.y+p.vy*dt,nz=p.z+p.vz*dt;
+if(solid(get(Math.floor(p.x),Math.floor(ny),Math.floor(p.z)))){p.vy=0;p.vx*=.6;p.vz*=.6;ny=p.y}
+if(solid(get(Math.floor(nx),Math.floor(ny),Math.floor(p.z)))){p.vx=0;nx=p.x}
+if(solid(get(Math.floor(nx),Math.floor(ny),Math.floor(nz)))){p.vz=0;nz=p.z}p.x=nx;p.y=ny;p.z=nz}};
+let pd=new Float32Array(1);C.pb=gl.createBuffer();
+C.buildParts=()=>{let n=0;if(pd.length<ps.length*36)pd=new Float32Array(ps.length*36);const cy=Math.cos(P.yaw),sy=Math.sin(P.yaw),cp=Math.cos(P.pitch),sp=Math.sin(P.pitch),Q=[[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]];
+for(const p of ps){const h=p.size/2;for(const[a,b]of Q){pd[n++]=p.x+(cy*a+sy*sp*b)*h;pd[n++]=p.y+cp*b*h;pd[n++]=p.z+(-sy*a+cy*sp*b)*h;pd[n++]=p.col[0]*.9;pd[n++]=p.col[1]*.9;pd[n++]=p.col[2]*.9}}
+gl.bindBuffer(gl.ARRAY_BUFFER,C.pb);gl.bufferData(gl.ARRAY_BUFFER,pd.subarray(0,n),gl.DYNAMIC_DRAW);return n/6};
+// dirt under open sky (lightmap) becomes grass
+C.grassTick=()=>{for(let t=0;t<6;t++){const x=Math.floor(Math.random()*W),z=Math.floor(Math.random()*D),y=C.lightY[x+z*W];if(y>=0&&w[I(x,y,z)]===3&&!C.isFluid(get(x,y+1,z)))C.setBlock(x,y,z,2,false)}};
+// plant survival (my rules, not on the wiki): sapling and flowers need dirt/grass below and light, mushrooms only need a solid block below
+const okPlant=(b,x,y,z)=>{const u=get(x,y-1,z);return b>=22?solid(u):((u===2||u===3)&&C.lit(x,y,z))};
+let st=0;C.sapTick=dt=>{st+=dt;if(st<.5)return;st=0;for(const i of[...C.saps]){const x=i%W,z=Math.floor(i/W)%D,y=Math.floor(i/(W*D)),b=w[i];
+if(!C.plant(b)){C.saps.delete(i);continue}if(!okPlant(b,x,y,z)){C.setBlock(x,y,z,0,false);C.spawnParticles(x,y,z,b)}}};
+})();</script>
+
+<!-- module 10 -->
+<script>(function(){const C=CC,W=C.W,D=C.D,H=C.H,gl=C.gl,get=C.get,P=C.P,K=1.8/32,w=C.world,I=C.idx;
+C.mobs.length=0;
+const SK=[.35,.6,.35],SH=[.2,.4,.7],PN=[.2,.2,.5],GR=[.8,.8,.8],GD=[.5,.5,.55],G1=[.25,.7,.25],G2=[.2,.55,.2],PK=[.95,.65,.65],PK2=[.85,.5,.5];
+const hum=(a,b,c)=>[[-4,24,-4,8,8,8,24,0,a,1],[-4,12,-2,8,12,4,12,0,b,1],[-8,12,-2,4,12,4,24,1,a,1],[4,12,-2,4,12,4,24,-1,a,1],[-4,0,-2,4,12,4,12,-1,c,1],[0,0,-2,4,12,4,12,1,c,1]];
+// spider: low black body, head and 8 legs (size and look are my guesses)
+const BL=[.1,.1,.12],LG=[.25,.25,.28],SPD=[[-5,4,-6,10,6,12,4,0,BL,1],[-4,5,-12,8,6,6,5,0,BL,1]];for(let i=0;i<4;i++){const z=-5+i*3,d=i%2?1:-1;SPD.push([-13,3,z,8,2,2,3,d,LG,.8],[5,3,z,8,2,2,3,-d,LG,.8])}
+// z zombie, s skeleton, c creeper, d spider, p pig. Scores are the 0.27 values; HP 20 is from the wiki; speeds and damage are guesses
+const TY={z:{hp:20,sp:3.1,dm:3,pts:80,h:1,parts:hum(SK,SH,PN)},s:{hp:20,sp:2.8,dm:2,pts:120,h:1,parts:hum(GR,GR,GD)},
+c:{hp:20,sp:3,dm:2,pts:200,h:1,parts:[[-4,18,-4,8,8,8,18,0,G1,1],[-4,6,-2,8,12,4,6,0,G2,1],[-4,0,-4,4,6,4,6,1,G1,1],[0,0,-4,4,6,4,6,-1,G1,1],[-4,0,0,4,6,4,6,-1,G1,1],[0,0,0,4,6,4,6,1,G1,1]]},
+d:{hp:20,sp:3.4,dm:2,pts:105,h:1,parts:SPD},
+p:{hp:10,sp:1.4,dm:0,pts:10,h:0,parts:[[-5,6,-8,10,8,16,6,0,PK,1],[-4,8,-14,8,8,8,8,0,PK,1],[-5,0,-7,4,6,4,6,1,PK2,1],[1,0,-7,4,6,4,6,-1,PK2,1],[-5,0,3,4,6,4,6,-1,PK2,1],[1,0,3,4,6,4,6,1,PK2,1]]}};
+const mk=(t,x,y,z)=>({t,x,y,z,vx:0,vy:0,vz:0,ground:false,inW:false,yaw:Math.random()*6.283,turn:0,timer:Math.random()*2,moving:true,phase:Math.random()*6.28,swing:0,hp:TY[t].hp,cd:0,kb:0,agro:0,tgt:null,tt:0,sc:1,lone:0});
+const NH=W*D>>11,NP=W*D>>12,pickT=()=>{const r=Math.random();return r<.3?'z':r<.55?'s':r<.8?'c':'d'},hostiles=()=>C.mobs.reduce((a,m)=>a+TY[m.t].h,0);
+function dark(minD,maxD){for(let i=0;i<80;i++){const x=Math.floor(Math.random()*W),z=Math.floor(Math.random()*D),y=Math.floor(4+Math.random()*(Math.max(C.hm[x+z*W],6)-4)),d=Math.hypot(x-P.x,z-P.z);
+if(d<minD||d>maxD)continue;if(get(x,y,z)===0&&get(x,y+1,z)===0&&C.solid(get(x,y-1,z))&&!C.lit(x,y,z))return[x+.5,y,z+.5]}return null}
+function grass(){for(let i=0;i<80;i++){const x=Math.floor(Math.random()*W),z=Math.floor(Math.random()*D),h=C.hm[x+z*W];if(h>C.SEA+1&&get(x,h-1,z)===2&&get(x,h,z)===0)return[x+.5,h,z+.5]}return null}
+let fresh=true;try{const j=JSON.parse(localStorage.getItem(C.KEY));if(j&&j.n){fresh=false;for(const[t,x,y,z,yw,hp]of j.n)if(TY[t]){const m=mk(t,x,y,z);m.yaw=yw;m.hp=hp;C.mobs.push(m)}}}catch(e){}
+if(fresh){for(let i=0;i<NH;i++){const s=dark(24,1e9);if(s)C.mobs.push(mk(pickT(),s[0],s[1]+.01,s[2]))}for(let i=0;i<NP;i++){const s=grass();if(s)C.mobs.push(mk('p',s[0],s[1]+.01,s[2]))}}
+const sv=C.save;C.save=()=>{sv();if(C.dead)return;try{const j=JSON.parse(localStorage.getItem(C.KEY));j.n=C.mobs.map(m=>[m.t,+m.x.toFixed(2),+m.y.toFixed(2),+m.z.toFixed(2),+m.yaw.toFixed(2),m.hp]);localStorage.setItem(C.KEY,JSON.stringify(j))}catch(e){}};
+// src: 'p' (player) or a mob. Hurt hostiles chase the player at any range for 8 s; mob attackers become the target
+C.hitMob=(m,n,dx,dz,src)=>{if(m.dead)return;m.hp-=n;const l=Math.hypot(dx,dz)||1;m.vx=dx/l*6;m.vz=dz/l*6;m.vy=5;m.kb=.3;
+if(TY[m.t].h){if(!src||src==='p')m.agro=8;else m.tgt=src}
+if(m.hp<=0){m.dead=true;if(src&&src!=='p')m.nopts=true}};
+// blast: radius 3, centre damage 8 (guesses). k=1 (creepers) spares grass and dirt, as in 0.26; TNT does not pass k
+function explode(x,y,z,k){const cols=new Set();for(let dx=-3;dx<=3;dx++)for(let dy=-3;dy<=3;dy++)for(let dz=-3;dz<=3;dz++){if(dx*dx+dy*dy+dz*dz>9)continue;
+const X=Math.floor(x)+dx,Y=Math.floor(y)+dy,Z=Math.floor(z)+dz;if(X<0||Y<1||Z<0||X>=W||Y>=H||Z>=D)continue;const b=get(X,Y,Z);if(!b||b===9||(k&&(b===2||b===3))||C.isFluid(b))continue;
+const i=I(X,Y,Z);w[i]=0;C.edits.set(i,0);C.saps.delete(i);C.markDirty(X,Y,Z);C.wake(X,Y,Z);C.gravWake(X,Y,Z);cols.add(X+Z*W);if(Math.random()<.15)C.spawnParticles(X,Y,Z,b)}
+for(const q of cols){const cx=q%W,cz=Math.floor(q/W);if(C.relight(cx,cz))C.onLight(cx,cz)}C.flushDirty(1e9);
+const d=Math.hypot(P.x-x,P.y+.9-y,P.z-z);if(d<5)C.hurt(Math.max(1,Math.round(8*(1-d/5))),'blast');
+for(const m of C.mobs)if(!m.dead){const e=Math.hypot(m.x-x,m.y+.9-y,m.z-z);if(e<5)C.hitMob(m,Math.round(8*(1-e/5)),m.x-x,m.z-z,'p')}}
+C.explode=explode;
+function um(m,dt){const ty=TY[m.t];m.cd=Math.max(0,m.cd-dt);m.kb=Math.max(0,m.kb-dt);m.agro=Math.max(0,m.agro-dt);m.sc-=dt;
+m.inW=C.isFluid(get(Math.floor(m.x),Math.floor(m.y+.4),Math.floor(m.z)));
+// hostiles sometimes pick a fight with a nearby hostile (skeletons never fight skeletons); a dead target is dropped
+if(ty.h){m.tt-=dt;if(m.tt<=0){m.tt=1;if(m.tgt&&m.tgt.dead)m.tgt=null;if(!m.tgt&&Math.random()<.3){let b=null,bd=36;for(const o of C.mobs)if(o!==m&&!o.dead&&TY[o.t].h&&!(m.t==='s'&&o.t==='s')){const d=(o.x-m.x)**2+(o.z-m.z)**2;if(d<bd){bd=d;b=o}}m.tgt=b}}}
+const tg=m.tgt&&!m.tgt.dead?m.tgt:null,dx=(tg?tg.x:P.x)-m.x,dz=(tg?tg.z:P.z)-m.z,dist=Math.hypot(dx,dz),dyp=(tg?tg.y:P.y)-m.y,pd=Math.hypot(P.x-m.x,P.z-m.z);
+const chase=ty.h&&(tg||(!C.dead&&((pd<24&&Math.abs(dyp)<8)||m.agro>0)));
+if(chase){m.yaw=Math.atan2(-dx,-dz);m.moving=dist>.8}else{m.timer-=dt;if(m.timer<=0){m.timer=1+Math.random()*2.5;m.turn=(Math.random()-.5)*4;m.moving=Math.random()<.7}m.yaw+=m.turn*dt*.8}
+const s=m.moving?ty.sp:0,tx=-Math.sin(m.yaw)*s,tz=-Math.cos(m.yaw)*s,a=m.kb>0?0:(m.ground?.3:.08);
+m.vx+=(tx-m.vx)*a;m.vz+=(tz-m.vz)*a;
+if(m.ground&&m.moving&&C.collides(m,m.x+tx*.1,m.y,m.z+tz*.1))m.vy=8.2;
+if(m.inW)m.vy=Math.max(m.vy,1.5);
+C.phys(m,dt);
+if(ty.dm&&chase&&m.cd<=0&&dist<1&&Math.abs(dyp)<1.6){m.cd=1;if(tg)C.hitMob(tg,ty.dm,dx,dz,m);else C.hurt(ty.dm,'mob')}
+// skeletons fire purple arrows at the player every 2 s from 3-16 blocks (guesses)
+if(m.t==='s'&&chase&&!tg&&m.sc<=0&&dist>3&&dist<16&&C.fireArrow){m.sc=2;const ex=m.x,ey=m.y+1.5,ez=m.z,vx=P.x-ex,vy=P.y+1.2-ey,vz=P.z-ez,l=Math.hypot(vx,vy,vz)||1;C.fireArrow(ex,ey,ez,vx/l,vy/l,vz/l,'s')}
+// hostiles far from the player lose 1 HP every 2 s until they die (48 blocks is my guess)
+if(ty.h){if(pd>48){m.lone+=dt;if(m.lone>=2){m.lone=0;if(--m.hp<=0)m.dead=m.nopts=m.noboom=true}}else m.lone=0}
+if(m.y<-20)m.dead=m.nopts=m.noboom=true;
+const v=Math.hypot(m.vx,m.vz);m.phase+=v*dt*2.2;m.swing=Math.min(1,v/2.4)}
+let spT=0;
+C.updMobs=dt=>{for(const m of C.mobs)if(!m.dead&&Math.abs(m.x-P.x)<100&&Math.abs(m.z-P.z)<100)um(m,dt);if(C.updArrows)C.updArrows(dt);
+let i;while((i=C.mobs.findIndex(m=>m.dead))>=0){const m=C.mobs.splice(i,1)[0];
+if((m.t==='p'||m.t==='d')&&!m.nopts&&C.dropItem)C.dropItem(m.x,m.y+.5,m.z,23,Math.random()*3|0);   // pigs and spiders drop 0-2 brown mushrooms
+if(!m.nopts){C.addScore(TY[m.t].pts);if(m.t==='s'&&C.ammo!==undefined)C.ammo+=4+(Math.random()*6|0)}   // skeletons drop 4-9 arrows (picked up at once)
+if(!m.noboom){C.spawnParticles(Math.floor(m.x),Math.floor(m.y),Math.floor(m.z),24);if(m.t==='c')C.explode(m.x,m.y+.9,m.z,1)}}
+spT+=dt;if(spT>4){spT=0;if(hostiles()<NH){const s=dark(24,70);if(s)C.mobs.push(mk(pickT(),s[0],s[1]+.01,s[2]))}}};
+let md=new Float32Array(1);C.mobBuf=gl.createBuffer();
+C.buildMobs=()=>{let n=0;const AR=C.arrows||[],vis=C.mobs.filter(m=>Math.abs(m.x-P.x)<150&&Math.abs(m.z-P.z)<150),need=(vis.length*10+AR.length)*216;if(md.length<need)md=new Float32Array(need);
+for(const m of vis){const cy=Math.cos(m.yaw),sy=Math.sin(m.yaw),sw=Math.sin(m.phase)*1.1*m.swing,fl=m.kb>0?.5:0;
+for(const[mx,my,mz,sx,sy2,sz,pv,dir,col,fa]of TY[m.t].parts){const ca=Math.cos(sw*dir*fa),sa=Math.sin(sw*dir*fa);
+for(const F of C.FACES){const q=[];for(const c of F[4]){let X=mx+c[0]*sx,Y=my+c[1]*sy2,Z=mz+c[2]*sz;const yy=Y-pv;Y=pv+yy*ca-Z*sa;Z=yy*sa+Z*ca;X*=K;Y*=K;Z*=K;q.push([m.x+cy*X+sy*Z,m.y+Y,m.z+(-sy*X+cy*Z)])}
+for(const i of C.TRI){const p=q[i];md[n++]=p[0];md[n++]=p[1];md[n++]=p[2];md[n++]=Math.min(1,col[0]*F[3]+fl);md[n++]=Math.min(1,col[1]*F[3]+fl);md[n++]=Math.min(1,col[2]*F[3]+fl)}}}}
+for(const a of AR){const l=Math.hypot(a.vx,a.vy,a.vz)||1,ux=a.vx/l,uy=a.vy/l,uz=a.vz/l,hl=Math.hypot(uz,ux)||1,px=-uz/hl*.03,pz=ux/hl*.03,tx=a.x-ux*.5,ty=a.y-uy*.5,tz=a.z-uz*.5,c=a.col||[.75,.7,.6];
+for(const[ox,oy,oz]of[[px,0,pz],[0,.03,0]]){const q=[[tx+ox,ty+oy,tz+oz],[a.x+ox,a.y+oy,a.z+oz],[a.x-ox,a.y-oy,a.z-oz],[tx-ox,ty-oy,tz-oz]];
+for(const i of C.TRI){const p=q[i];md[n++]=p[0];md[n++]=p[1];md[n++]=p[2];md[n++]=c[0];md[n++]=c[1];md[n++]=c[2]}}}
+gl.bindBuffer(gl.ARRAY_BUFFER,C.mobBuf);gl.bufferData(gl.ARRAY_BUFFER,md.subarray(0,n),gl.DYNAMIC_DRAW);return n/6};
+})();</script>
+<!-- module 9 -->
+<script>(function(){const C=CC,P=C.P,get=C.get,$=id=>document.getElementById(id);
+C.MAXHP=20;C.hp=Math.max(1,Math.min(20,C.loadedHp||20));C.score=0;C.dead=false;C.AIR=10;C.air=C.AIR;
+let inv=0,flash=0,fallY=null,drownT=0,lastH='',lastA='',lastS='';
+const hb=$('hearts'),ab=$('air'),hu=$('hurt'),dd=$('dead'),ds=$('dscore'),sc=$('score');
+function draw(){let s='';for(let i=0;i<10;i++){const v=C.hp-i*2;s+='<span class="h '+(v>=2?'f':v===1?'p':'e')+'">\u2665</span>'}if(s!==lastH){lastH=s;hb.innerHTML=s}
+const a=C.air<C.AIR?'\u25CB'.repeat(Math.max(0,Math.ceil(C.air))):'';if(a!==lastA){lastA=a;ab.textContent=a}
+const t='Score: '+C.score+'<br>Arrows: '+(C.ammo===undefined?0:C.ammo);if(t!==lastS){lastS=t;sc.innerHTML=t}}   // 0.25 shows the score in the top-right corner
+// death is permanent for this run, but the level file is kept: "Load Level" (0.25_02) reloads the last save, "Restart level" wipes it
+function die(){C.dead=true;C.hp=0;ds.textContent='Score: '+C.score;dd.style.display='flex';if(document.exitPointerLock)document.exitPointerLock();C.noSave=true}
+C.restart=()=>{C.noSave=true;try{localStorage.removeItem(C.KEY)}catch(e){}location.reload()};
+$('dload').onclick=()=>{C.noSave=true;location.reload()};$('drest').onclick=C.restart;
+C.hurt=(n,why)=>{if(C.dead||n<=0)return false;if(why==='mob'&&inv>0)return false;
+C.hp=Math.max(0,C.hp-n);flash=.3;if(why==='mob')inv=.5;if(C.hp<=0)die();return true};
+C.heal=n=>{if(!C.dead)C.hp=Math.min(C.MAXHP,C.hp+n)};
+C.addScore=n=>{if(!C.dead)C.score+=n};
+// mushrooms: brown heals 5 HP, red costs 3 HP (wiki)
+C.eat=b=>{if(b===23){C.heal(5);return true}if(b===22){C.hurt(3,'mushroom');return true}return false};
+const g=C.gotoSpawn;C.gotoSpawn=()=>{g();fallY=null};
+C.healthTick=dt=>{if(C.dead)return;inv=Math.max(0,inv-dt);flash=Math.max(0,flash-dt);hu.style.opacity=Math.min(.5,flash*1.5);
+if(P.ground||P.inW){if(fallY!==null&&P.ground&&!P.inW){const d=fallY-P.y;if(d>3)C.hurt(Math.ceil(d-3),'fall')}fallY=P.y}
+else if(fallY===null||P.y>fallY)fallY=P.y;
+if(get(Math.floor(P.x),Math.floor(P.y+C.EYE),Math.floor(P.z))===7){C.air-=dt;if(C.air<=0){C.air=0;drownT+=dt;if(drownT>=1){drownT-=1;C.hurt(2,'drown')}}}
+else{C.air=Math.min(C.AIR,C.air+dt*4);drownT=0}
+draw()};
+draw();
+})();</script>
+<!-- module 11 -->
+<script>(function(){const C=CC,P=C.P,get=C.get;
+C.arrows=[];C.ammo=20;   // 0.25: you start with 20 arrows
+try{const j=JSON.parse(localStorage.getItem(C.KEY));if(j&&typeof j.a==='number')C.ammo=j.a}catch(e){}
+const sv=C.save;C.save=()=>{sv();if(C.dead)return;try{const j=JSON.parse(localStorage.getItem(C.KEY));j.a=C.ammo;localStorage.setItem(C.KEY,JSON.stringify(j))}catch(e){}};
+// arrows fly further than in 0.24 (speed 36 is a guess). own: 'p' player, 's' skeleton (purple)
+C.fireArrow=(x,y,z,dx,dy,dz,own)=>{const A=C.arrows;A.push({x,y,z,vx:dx*36,vy:dy*36,vz:dz*36,own,age:0,life:12,stuck:false,col:own==='s'?[.6,.2,.8]:[.75,.7,.6]});if(A.length>60)A.shift()};
+let sc=0;
+C.shoot=()=>{if(C.dead||sc>0)return;if(C.ammo<=0){C.toast.t='No arrows';C.toast.s=1;return}sc=.4;C.ammo--;const cp=Math.cos(P.pitch);
+C.fireArrow(P.x,P.y+C.EYE-.1,P.z,-Math.sin(P.yaw)*cp,Math.sin(P.pitch),-Math.cos(P.yaw)*cp,'p');C.toast.t='Arrows: '+C.ammo;C.toast.s=1};
+// damage: player arrows 7 on mobs (0.25_01: 3 -> 7; unit unclear, treated as HP), skeleton arrows 3 on you (guess), your own arrow hurts you after 1 s of flight (7).
+// Arrows that hit a block stick there for up to 10 s (0.25_03: arrows last longer; the time is a guess)
+C.updArrows=dt=>{sc=Math.max(0,sc-dt);const A=C.arrows;for(let i=A.length-1;i>=0;i--){const a=A[i];a.life-=dt;a.age+=dt;
+if(!a.stuck)for(let k=0;k<4;k++){const h=dt/4,px=a.x,py=a.y,pz=a.z;a.vy-=10*h;a.x+=a.vx*h;a.y+=a.vy*h;a.z+=a.vz*h;
+if(C.solid(get(Math.floor(a.x),Math.floor(a.y),Math.floor(a.z)))){a.x=px;a.y=py;a.z=pz;a.stuck=true;a.life=Math.min(a.life,10);break}
+if(a.own==='p'){let hm=false;for(const m of C.mobs)if(!m.dead&&Math.abs(a.x-m.x)<.45&&Math.abs(a.z-m.z)<.45&&a.y>m.y&&a.y<m.y+1.8){C.hitMob(m,7,a.vx,a.vz,'p');hm=true;break}
+if(hm){a.life=0;break}}
+if(!C.dead&&Math.abs(a.x-P.x)<.4&&Math.abs(a.z-P.z)<.4&&a.y>P.y&&a.y<P.y+1.8){if(a.own==='s'){C.hurt(3,'mob');a.life=0;break}if(a.age>1){C.hurt(7,'arrow');a.life=0;break}}}
+if(a.life<=0)A.splice(i,1)}};
+// left-click attack: nearest mob along the view ray within 3.5 blocks, 4 damage (guess); a wall in between blocks the hit (0.25: no hits through walls)
+C.meleeHit=(ox,oy,oz,d)=>{let best=null,bt=3.5;for(const m of C.mobs){if(m.dead)continue;let t0=0,t1=bt,ok=true;const lo=[m.x-.3,m.y,m.z-.3],hi=[m.x+.3,m.y+1.8,m.z+.3],o=[ox,oy,oz];
+for(let k=0;k<3;k++){if(Math.abs(d[k])<1e-6){if(o[k]<lo[k]||o[k]>hi[k]){ok=false;break}}else{let a=(lo[k]-o[k])/d[k],b=(hi[k]-o[k])/d[k];if(a>b)[a,b]=[b,a];t0=Math.max(t0,a);t1=Math.min(t1,b);if(t0>t1){ok=false;break}}}
+if(ok&&t0<bt){bt=t0;best=m}}
+if(!best)return false;
+for(let s=.15;s<bt;s+=.15)if(C.solid(get(Math.floor(ox+d[0]*s),Math.floor(oy+d[1]*s),Math.floor(oz+d[2]*s))))return false;
+C.hitMob(best,4,d[0],d[2],'p');return true};
+})();</script>
+<!-- module 12 -->
+<script>(function(){const C=CC,P=C.P,get=C.get,gl=C.gl,K=.25,IT=[];
+const ls=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+// survival: you start with nothing; items are counts per block id, up to 99 each (wiki: every item stacks to 99)
+C.items={};{const j=ls(C.KEY);if(j&&j.i)C.items=j.i}
+let h=ls('cubecraft_hotbar2');C.hot=(Array.isArray(h)&&h.length===9?h:[0,0,0,0,0,0,0,0,0]).map(b=>(C.items[b]|0)>0?b:0);   // new hotbar key: the old creative hotbar is not reused
+C.saveHot=()=>{try{localStorage.setItem('cubecraft_hotbar2',JSON.stringify(C.hot))}catch(e){}};
+const sv=C.save;C.save=()=>{sv();if(C.dead)return;try{const j=JSON.parse(localStorage.getItem(C.KEY));j.i=C.items;localStorage.setItem(C.KEY,JSON.stringify(j))}catch(e){}};
+C.have=b=>b>0&&(C.items[b]|0)>0;
+C.give=(id,n)=>{if((C.items[id]|0)+n>99)return false;C.items[id]=(C.items[id]|0)+n;if(!C.hot.includes(id)){const s=C.hot.indexOf(0);if(s>=0)C.hot[s]=id;C.saveHot()}if(C.ui)C.ui();return true};
+C.take=b=>{if(!C.have(b))return;if(--C.items[b]<=0){delete C.items[b];for(let i=0;i<9;i++)if(C.hot[i]===b)C.hot[i]=0;C.saveHot()}if(C.ui)C.ui()};
+// 0.24 drops: most blocks drop themselves, grass drops dirt, leaves have a 1-in-10 chance of a sapling; bedrock and liquids drop nothing
+C.dropOf=b=>{if(b===7||b===8||b===9)return null;if(b===2)return[3,1];if(b===16)return Math.random()<.1?[6,1]:null;return[b,1]};
+C.dropItem=(x,y,z,id,n)=>{for(let i=0;i<n;i++)IT.push({id,x:x+(Math.random()-.5)*.4,y,z:z+(Math.random()-.5)*.4,vy:3,age:0});if(IT.length>300)IT.splice(0,IT.length-300)};
+C.drop=(x,y,z,b)=>{const d=C.dropOf(b);if(d)C.dropItem(x+.5,y+.3,z+.5,d[0],d[1])};
+// eating a mushroom now uses one up
+const ea=C.eat;C.eat=b=>{if(!C.have(b))return false;const r=ea(b);if(r)C.take(b);return r};
+// dropped items fall, bob and spin; you pick them up within about 1.3 blocks after half a second (despawn after 5 minutes is my guess)
+function upd(dt){for(let i=IT.length-1;i>=0;i--){const t=IT[i];t.age+=dt;if(t.age>300||t.y<-10){IT.splice(i,1);continue}
+t.vy-=20*dt;t.y+=t.vy*dt;if(C.solid(get(Math.floor(t.x),Math.floor(t.y),Math.floor(t.z)))){t.y=Math.floor(t.y)+1;t.vy=0}
+if(t.age>.5&&!C.dead&&Math.abs(t.x-P.x)<1.3&&Math.abs(t.z-P.z)<1.3&&t.y>P.y-.8&&t.y<P.y+2&&C.give(t.id,1)){IT.splice(i,1);if(C.sfx)C.sfx('place',t.id)}}}
+const um=C.updMobs;C.updMobs=dt=>{um(dt);upd(dt)};
+const cc={},col=id=>cc[id]||(cc[id]=C.avg(C.tileOf(id,1)).map(v=>v/255));
+let buf=new Float32Array(1);C.itemBuf=gl.createBuffer();
+C.buildItems=()=>{let n=0;if(buf.length<IT.length*216)buf=new Float32Array(IT.length*216);
+for(const t of IT){const c=col(t.id),a=t.age*2,ca=Math.cos(a),sa=Math.sin(a),by=t.y+.15+Math.sin(t.age*3)*.05;
+for(const F of C.FACES){const q=F[4].map(v=>{const X=(v[0]-.5)*K,Y=(v[1]-.5)*K,Z=(v[2]-.5)*K;return[t.x+ca*X+sa*Z,by+Y,t.z-sa*X+ca*Z]});
+for(const i of C.TRI){const p=q[i];buf[n++]=p[0];buf[n++]=p[1];buf[n++]=p[2];buf[n++]=c[0]*F[3];buf[n++]=c[1]*F[3];buf[n++]=c[2]*F[3]}}}
+gl.bindBuffer(gl.ARRAY_BUFFER,C.itemBuf);gl.bufferData(gl.ARRAY_BUFFER,buf.subarray(0,n),gl.DYNAMIC_DRAW);return n/6};
+})();</script>
+<!-- module 14 -->
+<script>(function(){const C=CC,get=C.get;
+// 0.26 drops: stone gives cobblestone; coal ore 1-3 stone slabs, gold ore 1-3 gold blocks, iron ore 1-3 iron blocks (as the wiki lists them)
+const od=C.dropOf;C.dropOf=b=>{const n=1+(Math.random()*3|0);if(b===1)return[4,1];if(b===14)return[40,n];if(b===12)return[19,n];if(b===13)return[41,n];if(b===42)return null;return od(b)};
+// TNT: the pages I found don't say how it is lit. My rule: breaking it, or any explosion within 3 blocks, sets it off, and blasts chain
+const ex=C.explode;
+C.explode=(x,y,z,k)=>{const ox=Math.floor(x),oy=Math.floor(y),oz=Math.floor(z),t=[];
+for(let dx=-3;dx<=3;dx++)for(let dy=-3;dy<=3;dy++)for(let dz=-3;dz<=3;dz++){if(dx*dx+dy*dy+dz*dz>9||(!dx&&!dy&&!dz))continue;if(get(ox+dx,oy+dy,oz+dz)===42)t.push([ox+dx,oy+dy,oz+dz])}
+ex(x,y,z,k);for(const[X,Y,Z]of t)setTimeout(()=>C.explode(X+.5,Y+.5,Z+.5),150+Math.random()*250)};
+const dr=C.drop;C.drop=(x,y,z,b)=>{if(b===42){C.explode(x+.5,y+.5,z+.5);return}dr(x,y,z,b)};
+})();</script>
+<!-- module 15 -->
+<script>(function(){const C=CC,P=C.P,gl=C.gl,R=[];C.rain=false;
+for(let i=0;i<500;i++)R.push({x:0,z:0,y:-99});
+const buf=new Float32Array(500*72),COL=[.55,.65,.9];C.rainBuf=gl.createBuffer();let lt=performance.now();
+C.buildRain=()=>{const now=performance.now(),dt=Math.min(.1,(now-lt)/1000);lt=now;if(!C.rain||C.dead)return 0;let n=0;
+for(const r of R){r.y-=dt*14;if(r.y<P.y-3||r.y>P.y+12){r.x=P.x+(Math.random()-.5)*24;r.z=P.z+(Math.random()-.5)*24;r.y=P.y+Math.random()*12}
+if(!C.lit(Math.floor(r.x),Math.floor(r.y),Math.floor(r.z)))continue;   // no rain under roofs
+const x=r.x,y=r.y,z=r.z,h=.02;
+for(const q of[[[x-h,y,z],[x+h,y,z],[x+h,y+.6,z],[x-h,y+.6,z]],[[x,y,z-h],[x,y,z+h],[x,y+.6,z+h],[x,y+.6,z-h]]])
+for(const i of C.TRI){const p=q[i];buf[n++]=p[0];buf[n++]=p[1];buf[n++]=p[2];buf[n++]=COL[0];buf[n++]=COL[1];buf[n++]=COL[2]}}
+gl.bindBuffer(gl.ARRAY_BUFFER,C.rainBuf);gl.bufferData(gl.ARRAY_BUFFER,buf.subarray(0,n),gl.DYNAMIC_DRAW);return n/6};
+})();</script>
+<!-- module 7 -->
+<script>(function(){const C=CC,gl=C.gl,cv=C.cv,P=C.P,get=C.get,o=C.opts,H=C.H,$=id=>document.getElementById(id),msg=$('msg'),invs=$('invscr');
+const keys=new Set();let started=false,invOpen=false,pend=null,last=0,fpsT=0,fpsN=0,stepT=0,wasW=false,gT=0,classic=false,hit=null,wasLocked=false;
+const locked=()=>document.pointerLockElement===cv;
+function lock(){try{const r=cv.requestPointerLock();if(r&&r.catch)r.catch(()=>{})}catch(e){}}
+function icon(cs,b,n){const x=cs.getContext('2d');x.imageSmoothingEnabled=false;x.clearRect(0,0,cs.width,cs.height);if(!b)return;const t=C.tileOf(b,1);x.drawImage(C.acv,(t%8)*16,Math.floor(t/8)*16,16,16,0,0,cs.width,cs.height);
+if(n){x.font='bold 14px monospace';x.textAlign='right';x.strokeStyle='#000';x.lineWidth=3;x.fillStyle='#fff';x.strokeText(n,cs.width-2,cs.height-3);x.fillText(n,cs.width-2,cs.height-3)}}
+const hb=$('hotbar'),hc=[];for(let i=0;i<9;i++){const c=document.createElement('canvas');c.width=c.height=40;hb.appendChild(c);hc.push(c)}
+function ui(){hc.forEach((c,i)=>{icon(c,C.hot[i],C.items[C.hot[i]]|0);c.className=i===C.slot?'on':''});const b=C.hot[C.slot];icon($('prev'),b);
+$('sel').style.background=b?'rgb('+C.avg(C.tileOf(b,1)).map(Math.round)+')':'none';$('selname').textContent=b?C.NM[b]||'':'(empty)'}
+C.ui=ui;
+const ig=$('invgrid');
+function fill(){ig.innerHTML='';const ks=Object.keys(C.items);$('invname').textContent=ks.length?'':'Nothing collected yet';
+for(const k of ks){const b=+k,c=document.createElement('canvas');c.width=c.height=40;icon(c,b,C.items[b]);c.onclick=()=>{C.hot[C.slot]=b;C.saveHot();ui()};c.onmouseover=()=>$('invname').textContent=C.NM[b];ig.appendChild(c)}}
+function setInv(v){invOpen=v;invs.style.display=v?'flex':'none';if(v){fill();document.exitPointerLock()}else if(started&&!C.dead)lock()}
+function menu(p){const on=v=>v?'on':'off';let h;
+if(p==='keys')h='Controls (click, then press a key)<br><br>'+Object.keys(C.KEYLBL).map(k=>'<button data-a="k:'+k+'">'+C.KEYLBL[k]+': '+C.keyName(C.KM[k])+'</button><br>').join('')+'<br><button data-a="back">Back</button>';
+else h='Paused<br><br><button data-a="play">Back to game</button><br><button data-a="o:sound">Sound: '+on(o.sound)+'</button><br><button data-a="o:music">Music: '+on(o.music)+'</button><br><button data-a="o:fps">Show FPS: '+on(o.fps)+'</button><br><button data-a="keys">Controls</button><br><button data-a="save">Save</button>';
+msg.innerHTML='<div>'+h+'</div>';msg.dataset.m=1;msg.style.display='flex'}
+function play(){if(C.dead)return;msg.style.display='none';msg.dataset.m='';
+if(!started){started=true;let p;try{p=document.documentElement.requestFullscreen()}catch(e){}if(p&&p.then)p.then(()=>setTimeout(lock,150),lock);else lock()}else lock();C.audioStart()}
+msg.onclick=e=>{const b=e.target.closest('button');if(!b){if(!msg.dataset.m)play();return}const a=b.dataset.a;
+if(a==='play')play();else if(a==='back')menu();else if(a==='keys')menu('keys');else if(a==='save')C.save();
+else if(a.startsWith('o:')){const k=a.slice(2);o[k]=!o[k];C.saveOpts();menu()}else if(a.startsWith('k:')){pend=a.slice(2);b.textContent='press a key...'}};
+document.addEventListener('pointerlockchange',()=>{if(locked()){wasLocked=true;return}const w=wasLocked;wasLocked=false;if(w&&started&&!invOpen&&!C.dead&&!msg.dataset.m)menu()});
+document.addEventListener('pointerlockerror',()=>{if(started&&!C.dead&&!msg.dataset.m&&!invOpen){C.toast.t='Click the game to capture the mouse';C.toast.s=2}});
+cv.addEventListener('click',()=>{if(started&&!locked()&&!msg.dataset.m&&!C.dead&&!invOpen)lock()});
+addEventListener('keydown',e=>{if(pend){C.KM[pend]=e.code;C.saveKeys();pend=null;menu('keys');e.preventDefault();return}
+if(e.code==='Tab'&&started)e.preventDefault();
+if(!started||C.dead||msg.dataset.m)return;keys.add(e.code);const c=e.code,K=C.KM,T=C.toast;
+if(c==='F5'){e.preventDefault();C.rain=!C.rain;T.t=C.rain?'Rain on':'Rain off';T.s=1.5;return}
+if(c===K.inv)setInv(!invOpen);
+else if(c===K.save){C.setSpawn();C.save();T.t='Spawn point set + saved';T.s=1.5}
+else if(c===K.load)C.gotoSpawn();
+else if(c===K.dist){o.dist=(o.dist+1)%C.DISTS.length;C.setFog(C.DISTS[o.dist][1]);C.saveOpts();T.t='Render distance: '+C.DISTS[o.dist][0];T.s=1.5}
+else if(c==='Tab')C.shoot();
+else if(c==='KeyM'){o.sound=o.music=!o.sound;T.t=o.sound?'Sound on':'Muted';T.s=1.5}
+else if(c==='KeyC'){classic=!classic;$('mode').textContent=classic?'on':'off'}
+else if(c==='KeyO'){C.lowres=!C.lowres;C.resize();$('lowres').textContent=C.lowres?'on':'off'}
+else if(c==='KeyE')C.eat(C.hot[C.slot]);
+else if(/^Digit[1-9]$/.test(c)){C.slot=+c[5]-1;ui()}
+if(c==='Space')e.preventDefault()});
+addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>keys.clear());
+addEventListener('wheel',e=>{if(!locked())return;C.slot=(C.slot+(e.deltaY>0?1:8))%9;ui()},{passive:true});
+addEventListener('mousemove',e=>{if(!locked())return;P.yaw-=e.movementX*.0025;P.pitch=Math.max(-1.55,Math.min(1.55,P.pitch-e.movementY*.0025))});
+addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('mousedown',e=>{if(!locked()||C.dead)return;e.preventDefault();act(e.button)});
+const dir=()=>{const cp=Math.cos(P.pitch);return[-Math.sin(P.yaw)*cp,Math.sin(P.pitch),-Math.cos(P.yaw)*cp]};
+// plants have a smaller hitbox than a full block (0.26)
+const ph=(x,y,z,ox,oy,oz,d,R)=>{let a=0,b=R;const lo=[x+.25,y,z+.25],hi=[x+.75,y+.6,z+.75],o=[ox,oy,oz];for(let k=0;k<3;k++){if(Math.abs(d[k])<1e-6){if(o[k]<lo[k]||o[k]>hi[k])return false}else{let s=(lo[k]-o[k])/d[k],t=(hi[k]-o[k])/d[k];if(s>t)[s,t]=[t,s];a=Math.max(a,s);b=Math.min(b,t);if(a>b)return false}}return true};
+function pick(){const d=dir(),ox=P.x,oy=P.y+C.EYE,oz=P.z,R=C.REACH;let x=Math.floor(ox),y=Math.floor(oy),z=Math.floor(oz);
+const sx=d[0]>0?1:-1,sy=d[1]>0?1:-1,sz=d[2]>0?1:-1,dx=Math.abs(1/d[0]),dy=Math.abs(1/d[1]),dz=Math.abs(1/d[2]);
+let tx=(sx>0?x+1-ox:ox-x)*dx||Infinity,ty=(sy>0?y+1-oy:oy-y)*dy||Infinity,tz=(sz>0?z+1-oz:oz-z)*dz||Infinity,nx=0,ny=0,nz=0;
+for(let i=0;i<40;i++){const b=get(x,y,z);if(b&&!C.isFluid(b)&&(!C.plant(b)||ph(x,y,z,ox,oy,oz,d,R)))return{x,y,z,nx,ny,nz,b};
+if(tx<ty&&tx<tz){if(tx>R)break;x+=sx;tx+=dx;nx=-sx;ny=nz=0}else if(ty<tz){if(ty>R)break;y+=sy;ty+=dy;ny=-sy;nx=nz=0}else{if(tz>R)break;z+=sz;tz+=dz;nz=-sz;nx=ny=0}}return null}
+function act(btn){if(btn===1)return;const brk=btn===(classic?2:0),plc=btn===(classic?0:2);
+if(btn===0&&C.meleeHit(P.x,P.y+C.EYE,P.z,dir()))return;   // only left-click attacks
+if(!hit)return;
+if(brk){if(hit.b===9)return;C.spawnParticles(hit.x,hit.y,hit.z,hit.b);C.drop(hit.x,hit.y,hit.z,hit.b);C.setBlock(hit.x,hit.y,hit.z,0);C.sfx('dig',hit.b)}
+else if(plc){const X=hit.x+hit.nx,Y=hit.y+hit.ny,Z=hit.z+hit.nz,t=get(X,Y,Z),b=C.hot[C.slot];if(!C.have(b))return;
+if(X<0||Y<0||Z<0||X>=C.W||Y>=H||Z>=C.D||!(C.replaceable(t)||C.isFluid(t)))return;
+if(C.solid(b)&&(C.overlaps(P,X,Y,Z)||C.mobs.some(m=>C.overlaps(m,X,Y,Z))))return;
+C.setBlock(X,Y,Z,b);C.take(b);C.sfx('place',b)}}
+function update(dt){const s=Math.sin(P.yaw),c=Math.cos(P.yaw);let f=0,r=0;
+if(keys.has(C.KM.fwd))f++;if(keys.has(C.KM.back))f--;if(keys.has(C.KM.right))r++;if(keys.has(C.KM.left))r--;
+const l=Math.hypot(f,r)||1,wx=(-s*f+c*r)/l,wz=(-c*f-s*r)/l,a=P.ground||P.inW?.6:.15;
+P.vx+=(wx*4.3-P.vx)*a;P.vz+=(wz*4.3-P.vz)*a;
+P.inW=C.isFluid(get(Math.floor(P.x),Math.floor(P.y+.4),Math.floor(P.z)));
+if(keys.has(C.KM.jump)){if(P.inW)P.vy=Math.max(P.vy,3.2);else if(P.ground)P.vy=C.JUMP}
+if(P.inW&&(f||r)&&P.vy<3){const ax=Math.floor(P.x+wx*.55),az=Math.floor(P.z+wz*.55);
+if(C.solid(get(ax,Math.floor(P.y+.5),az))&&!C.solid(get(ax,Math.floor(P.y+1.5),az))&&!C.solid(get(ax,Math.floor(P.y+2.5),az)))P.vy=6.5}
+if(P.inW&&!wasW)C.sfx('splash');wasW=P.inW;
+C.phys(P,dt);if(P.y<-20)C.gotoSpawn();
+stepT+=dt*Math.hypot(P.vx,P.vz);if(P.ground&&stepT>2.2){stepT=0;C.sfx('step',get(Math.floor(P.x),Math.floor(P.y-.1),Math.floor(P.z)))}
+C.updMobs(dt);C.fluidTick(dt);C.updParts(dt);C.sapTick(dt);gT+=dt;if(gT>.2){gT=0;C.grassTick()}C.healthTick(dt);C.flushDirty(8)}
+const bind=b=>{gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(1,3,gl.FLOAT,false,24,12)};
+const draw=(b,n,m)=>{if(!b||!n)return;bind(b);gl.drawArrays(m||gl.TRIANGLES,0,n)};
+const sbuf=gl.createBuffer(),E=[0,1,1,2,2,3,3,0,4,5,5,6,6,7,7,4,0,4,1,5,2,6,3,7];
+function render(){const ex=P.x,ey=P.y+C.EYE,ez=P.z,R=C.DISTS[o.dist][1],under=get(Math.floor(ex),Math.floor(ey),Math.floor(ez))===7;
+C.setUnder(under);if(C.fogR!==R)C.setFog(R);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+const V=C.mul(C.rotX(-P.pitch),C.mul(C.rotY(-P.yaw),C.trans(-ex,-ey,-ez))),M=C.mul(C.persp(1.22,cv.width/cv.height,C.NEAR,700),V);
+const fd=(R+24)*(R+24),vis=[];for(const ch of C.chunks.values()){const dx=ch.mx-ex,dz=ch.mz-ez;if(dx*dx+dz*dz<fd)vis.push(ch)}
+let q=C.pT;gl.useProgram(q.p);gl.uniformMatrix4fv(q.mvp,false,M);gl.uniform3f(q.off,0,0,0);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,C.tex);
+for(const ch of vis)draw(ch.buf,ch.n);
+gl.depthMask(false);for(const ch of vis)draw(ch.wbuf,ch.wn);draw(C.ocean.buf,C.ocean.n);draw(C.clouds.buf,C.clouds.n);gl.depthMask(true);
+q=C.pF;gl.useProgram(q.p);gl.uniformMatrix4fv(q.mvp,false,M);gl.uniform3f(q.off,0,0,0);
+draw(C.mobBuf,C.buildMobs());draw(C.itemBuf,C.buildItems());draw(C.rainBuf,C.buildRain());draw(C.pb,C.buildParts());
+if(hit){const e=.003,x0=hit.x-e,x1=hit.x+1+e,y0=hit.y-e,y1=hit.y+1+e,z0=hit.z-e,z1=hit.z+1+e,
+c=[[x0,y0,z0],[x1,y0,z0],[x1,y0,z1],[x0,y0,z1],[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1]],a=[];for(const i of E)a.push(...c[i],0,0,0);
+gl.bindBuffer(gl.ARRAY_BUFFER,sbuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(a),gl.DYNAMIC_DRAW);draw(sbuf,24,gl.LINES)}}
+function frame(t){requestAnimationFrame(frame);const dt=Math.min(.05,(t-last)/1000||0);last=t;
+if(started&&!msg.dataset.m&&!C.dead)update(dt);
+hit=C.dead?null:pick();C.anim(t/1000);render();
+fpsN++;fpsT+=dt;if(fpsT>=.5){$('fps').textContent=Math.round(fpsN/fpsT)+' fps ';fpsN=fpsT=0}$('fps').style.display=o.fps?'inline':'none';
+if(C.toast.s>0){C.toast.s-=dt;$('toast').textContent=C.toast.t}else $('toast').textContent=''}
+ui();requestAnimationFrame(frame);
+})();</script>
+<!-- module 8 -->
+<script>(function(){const C=CC;let ac=null,sfxG,musG,nb,nextAt=0;
+const mat=b=>(b===1||b===4||b===9||b===12||b===13||b===14||b===19||b===40||b===41)?'stone':(b===2||b===3||C.plant(b))?'grass':(b===10||b===11)?'sand':(b===5||b===15||b===43)?'wood':b===17?'glass':'soft';
+C.matOf=mat;
+C.audioStart=()=>{if(ac){if(ac.state==='suspended')ac.resume();return}const A=window.AudioContext||window.webkitAudioContext;if(!A)return;ac=new A();
+sfxG=ac.createGain();sfxG.gain.value=.5;sfxG.connect(ac.destination);
+musG=ac.createGain();musG.gain.value=.22;musG.connect(ac.destination);
+const d=ac.createDelay(1),fb=ac.createGain(),wet=ac.createGain();d.delayTime.value=.37;fb.gain.value=.38;wet.gain.value=.5;musG.connect(d);d.connect(fb);fb.connect(d);d.connect(wet);wet.connect(ac.destination);
+nb=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const a=nb.getChannelData(0);for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1};
+const noise=(t,dur,type,f,q,g)=>{const s=ac.createBufferSource();s.buffer=nb;s.playbackRate.value=.8+Math.random()*.4;const fl=ac.createBiquadFilter();fl.type=type;fl.frequency.value=f*(.9+Math.random()*.2);fl.Q.value=q;
+const e=ac.createGain();e.gain.setValueAtTime(g,t);e.gain.exponentialRampToValueAtTime(.001,t+dur);s.connect(fl);fl.connect(e);e.connect(sfxG);s.start(t,Math.random()*.5);s.stop(t+dur+.05)};
+const tone=(t,dur,type,f,g,f2)=>{const o=ac.createOscillator();o.type=type;o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+dur);
+const e=ac.createGain();e.gain.setValueAtTime(g,t);e.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(e);e.connect(sfxG);o.start(t);o.stop(t+dur+.05)};
+const last={};
+// n = 'dig' | 'place' | 'step' | 'splash' | 'hurt' | 'death' | 'boom' | 'shoot' | 'mobhit' | 'mobdie' | 'eat'; b = block id (decides the material sound)
+C.sfx=(n,b)=>{if(!ac||!C.opts.sound||ac.state!=='running')return;const t=ac.currentTime;if(t-(last[n]||0)<.03)return;last[n]=t;
+const v=n==='step'?.3:n==='place'?.7:1,pr=n==='place'?.8:1;
+if(n==='splash'){noise(t,.4,'lowpass',1400,.7,.5);noise(t,.2,'highpass',3000,.5,.15);return}
+if(n==='hurt'){tone(t,.18,'sawtooth',220,.25,90);noise(t,.1,'lowpass',600,.7,.4);return}
+if(n==='death'){tone(t,.8,'sawtooth',300,.3,40);noise(t,.5,'lowpass',400,.6,.4);return}
+if(n==='boom'){noise(t,.9,'lowpass',500,.5,1);tone(t,.7,'sine',90,.6,30);return}
+if(n==='shoot'){noise(t,.12,'highpass',2500,.7,.25);tone(t,.1,'triangle',900,.1,300);return}
+if(n==='mobhit'){noise(t,.1,'lowpass',800,.8,.5);tone(t,.08,'square',160,.12,90);return}
+if(n==='mobdie'){tone(t,.35,'triangle',260,.25,70);noise(t,.15,'lowpass',500,.6,.3);return}
+if(n==='eat'){noise(t,.08,'bandpass',900,2,.4);noise(t,.08,'bandpass',1100,2,.3);return}
+switch(mat(b)){
+case'stone':noise(t,.12,'bandpass',900*pr,1.5,.6*v);tone(t,.1,'triangle',130*pr,.3*v,70);break;
+case'grass':noise(t,.14,'lowpass',700*pr,.8,.7*v);break;
+case'sand':noise(t,.18,'highpass',1800*pr,.5,.35*v);noise(t,.12,'bandpass',1200,1,.25*v);break;
+case'wood':tone(t,.09,'square',210*pr,.15*v,120);noise(t,.1,'bandpass',600*pr,2,.4*v);break;
+case'glass':tone(t,.25,'sine',2400*pr,.18*v);tone(t,.18,'sine',3100*pr,.12*v);noise(t,.05,'highpass',5000,1,.2*v);break;
+default:noise(t,.12,'lowpass',500*pr,.6,.5*v)}};   // soft: leaves, cloth, sponge, TNT
+// survival sound hooks: wrap the gameplay functions from M9/M10/M11/M12 so those modules stay untouched
+const hu=C.hurt;C.hurt=(n,w)=>{const r=hu(n,w);if(r)C.sfx(C.dead?'death':'hurt');return r};
+const hm=C.hitMob;C.hitMob=(m,n,dx,dz,s)=>{const was=m.dead;hm(m,n,dx,dz,s);if(!was)C.sfx('mobhit')};
+const fa=C.fireArrow;C.fireArrow=(...a)=>{fa(...a);C.sfx('shoot')};
+const as=C.addScore;C.addScore=n=>{as(n);if(!C.dead)C.sfx(n===200?'boom':'mobdie')};   // addScore is only called for mob kills; 200 = creeper
+const ea=C.eat;C.eat=b=>{const r=ea(b);if(r)C.sfx('eat');return r};
+// generative ambient music: sparse soft phrases on a pentatonic scale, every 25-75 seconds
+const SC=[0,2,4,7,9];let root=0,idx=5;
+const fr=s=>220*Math.pow(2,s/12);
+function note(t,f,len,g){const o=ac.createOscillator(),o2=ac.createOscillator(),e=ac.createGain(),e2=ac.createGain();o.type='sine';o2.type='triangle';o.frequency.value=f;o2.frequency.value=f*2.001;e2.gain.value=.25;
+e.gain.setValueAtTime(.0001,t);e.gain.linearRampToValueAtTime(g,t+.04);e.gain.exponentialRampToValueAtTime(.0005,t+len);o.connect(e);o2.connect(e2);e2.connect(e);e.connect(musG);o.start(t);o2.start(t);o.stop(t+len+.1);o2.stop(t+len+.1)}
+function phrase(){let t=ac.currentTime+.1;root=[0,-2,3,5][Math.floor(Math.random()*4)];const n=5+Math.floor(Math.random()*5);
+for(let i=0;i<n;i++){idx=Math.max(0,Math.min(14,idx+Math.floor(Math.random()*5)-2));const s=SC[idx%5]+12*Math.floor(idx/5)+root;note(t,fr(s),3.2,.5);if(Math.random()<.25)note(t,fr(s-12),3.5,.35);t+=.7+Math.random()*.9}}
+setInterval(()=>{if(!ac||!C.opts.music||ac.state!=='running')return;const now=performance.now();if(now<nextAt)return;phrase();nextAt=now+(25+Math.random()*50)*1000},1000);
+})();</script>
+</body></html>
